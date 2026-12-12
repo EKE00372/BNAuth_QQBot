@@ -1,0 +1,294 @@
+﻿/*
+ * Copyright (C) 2013 Colin Mackie.
+ * This software is distributed under the terms of the GNU General Public License.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Windows.Forms;
+using System.IO;
+using System.Net;
+using System.Reflection;
+using System.Text;
+using System.Resources;
+using System.Runtime.CompilerServices;
+
+using WinAuth.Resources;
+
+namespace WinAuth
+{
+  /// <summary>
+  /// Class that launches the main form
+  /// </summary>
+  static class WinAuthMain
+  {
+    /// <summary>
+    /// Name of this application used for %USEPATH%\[name] folder
+    /// </summary>
+    public const string APPLICATION_NAME = "WinAuth";
+
+    /// <summary>
+    /// Window title for this application
+    /// </summary>
+    public const string APPLICATION_TITLE = "WinAuth";
+
+    /// <summary>
+    /// Winuath email address used as sender to backup emails
+    /// </summary>
+    public const string WINAUTHBACKUP_EMAIL = "winauth@gmail.com";
+
+		/// <summary>
+		/// URL to post error reports
+		/// </summary>
+		public const string WINAUTH_BUG_URL = "https://winauth.com/bug";
+
+		/// <summary>
+		/// URL to get latest information
+		/// </summary>
+		public const string WINAUTH_UPDATE_URL = "https://winauth.com/current-version.xml";
+
+		/// <summary>
+		/// Set of inbuilt icons and authenticator types
+		/// </summary>
+		public static List<Tuple<string, string>> AUTHENTICATOR_ICONS = new List<Tuple<string, string>>
+		{
+			{new Tuple<string,string>("WinAuth", "WinAuthIcon.png")},
+			{new Tuple<string,string>("+Google", "GoogleIcon.png")},
+			{new Tuple<string,string>("Authenticator", "GoogleAuthenticatorIcon.png")},
+			{new Tuple<string,string>("Google", "GoogleIcon.png")},
+			{new Tuple<string,string>("Chrome", "ChromeIcon.png")},
+			{new Tuple<string,string>("Google (Blue)", "Google2Icon.png")},
+			{new Tuple<string,string>("+Games", "BattleNetAuthenticatorIcon.png")},
+			{new Tuple<string,string>("Battle.Net", "BattleNetAuthenticatorIcon.png")},
+			{new Tuple<string,string>("World of Warcraft", "WarcraftIcon.png")},
+			{new Tuple<string,string>("Diablo III", "DiabloIcon.png")},
+			{new Tuple<string,string>("s1", string.Empty)},
+			{new Tuple<string,string>("ArenaNet", "ArenaNetIcon.png")},
+			{new Tuple<string,string>("Guild Wars 2", "GuildWarsAuthenticatorIcon.png")},
+			{new Tuple<string,string>("s2", string.Empty)},
+			{new Tuple<string,string>("Trion", "TrionAuthenticatorIcon.png")},
+			{new Tuple<string,string>("Glyph", "GlyphIcon.png")},
+			{new Tuple<string,string>("ArcheAge", "ArcheAgeIcon.png")},
+			{new Tuple<string,string>("Rift", "RiftIcon.png")},
+			{new Tuple<string,string>("Defiance", "DefianceIcon.png")},
+			{new Tuple<string,string>("s2b", string.Empty)},
+			{new Tuple<string,string>("WildStar", "WildstarIcon.png")},
+			{new Tuple<string,string>("s2c", string.Empty)},
+			{new Tuple<string,string>("Firefall", "FirefallIcon.png")},
+			{new Tuple<string,string>("s2d", string.Empty)},
+			{new Tuple<string,string>("RuneScape", "RuneScapeIcon.png")},
+			{new Tuple<string,string>("s2e", string.Empty)},
+			{new Tuple<string,string>("Steam", "SteamAuthenticatorIcon.png")},
+			{new Tuple<string,string>("Steam (2)", "SteamIcon.png")},
+			{new Tuple<string,string>("s2e", string.Empty)},
+			{new Tuple<string,string>("SWTOR", "Swtor.png")},
+			{new Tuple<string,string>("SWTOR (Empire)", "SwtorEmpire.png")},
+			{new Tuple<string,string>("SWTOR (Republic)", "SwtorRepublic.png")},
+			{new Tuple<string,string>("+Software", "MicrosoftAuthenticatorIcon.png")},
+			{new Tuple<string,string>("Microsoft", "MicrosoftAuthenticatorIcon.png")},
+			{new Tuple<string,string>("Windows 8", "Windows8Icon.png")},
+			{new Tuple<string,string>("Windows 7", "Windows7Icon.png")},
+			{new Tuple<string,string>("Windows Phone", "WindowsPhoneIcon.png")},
+			{new Tuple<string,string>("s3", string.Empty)},
+			{new Tuple<string,string>("Android", "AndroidIcon.png")},
+			{new Tuple<string,string>("s4", string.Empty)},
+			{new Tuple<string,string>("Apple", "AppleIcon.png")},
+			{new Tuple<string,string>("Apple (Black)", "AppleWhiteIcon.png")},
+			{new Tuple<string,string>("Apple (Color)", "AppleColorIcon.png")},
+			{new Tuple<string,string>("Mac", "MacIcon.png")},
+			{new Tuple<string,string>("s5", string.Empty)},
+			{new Tuple<string,string>("Git", "GitIcon.png")},
+			{new Tuple<string,string>("GitHub", "GitHubIcon.png")},
+			{new Tuple<string,string>("DropBox", "DropboxIcon.png")},
+			{new Tuple<string,string>("Evernote", "EvernoteIcon.png")},
+			{new Tuple<string,string>("LastPass", "LastPassIcon.png")},
+			{new Tuple<string,string>("Teamviewer", "TeamviewerIcon.png")},
+			{new Tuple<string,string>("s7", string.Empty)},
+			{new Tuple<string,string>("Amazon", "AmazonIcon.png")},
+			{new Tuple<string,string>("Amazon AWS", "AmazonAWSIcon.png")},
+			{new Tuple<string,string>("+Crypto", "BitcoinIcon.png")},
+			{new Tuple<string,string>("Bitcoin", "BitcoinIcon.png")},
+			{new Tuple<string,string>("Bitcoin Gold", "BitcoinGoldIcon.png")},
+			{new Tuple<string,string>("Bitcoin Euro", "BitcoinEuroIcon.png")},
+			{new Tuple<string,string>("Litecoin", "LitecoinIcon.png")},
+			{new Tuple<string,string>("Dogecoin", "DogeIcon.png")},
+			{new Tuple<string,string>("+Social", "FacebookIcon.png")},
+			{new Tuple<string,string>("Facebook", "FacebookIcon.png")},
+			{new Tuple<string,string>("Flickr", "FlickrIcon.png")},
+			{new Tuple<string,string>("Instagram", "InstagramIcon.png")},
+			{new Tuple<string,string>("LinkedIn", "LinkedinIcon.png")},
+			{new Tuple<string,string>("Twitter", "TwitterIcon.png")},
+			{new Tuple<string,string>("Wordpress", "WordpressIcon.png")},
+			{new Tuple<string,string>("Yahoo", "YahooIcon.png")}
+		};
+
+		public static List<RegisteredAuthenticator> REGISTERED_AUTHENTICATORS = new List<RegisteredAuthenticator>
+		{
+			new RegisteredAuthenticator {Name="Authenticator", AuthenticatorType=RegisteredAuthenticator.AuthenticatorTypes.RFC6238_TIME, Icon="WinAuthIcon.png"},
+			null,
+			new RegisteredAuthenticator {Name="Google", AuthenticatorType=RegisteredAuthenticator.AuthenticatorTypes.Google, Icon="GoogleIcon.png"},
+			new RegisteredAuthenticator {Name="Microsoft", AuthenticatorType=RegisteredAuthenticator.AuthenticatorTypes.Microsoft, Icon="MicrosoftAuthenticatorIcon.png"},
+			new RegisteredAuthenticator {Name="Battle.Net", AuthenticatorType=RegisteredAuthenticator.AuthenticatorTypes.BattleNet, Icon="BattleNetAuthenticatorIcon.png"},
+			new RegisteredAuthenticator {Name="Guild Wars 2", AuthenticatorType=RegisteredAuthenticator.AuthenticatorTypes.GuildWars, Icon="GuildWarsAuthenticatorIcon.png"},
+			new RegisteredAuthenticator {Name="Glyph / Trion", AuthenticatorType=RegisteredAuthenticator.AuthenticatorTypes.Trion, Icon="GlyphIcon.png"},
+			new RegisteredAuthenticator {Name="Steam", AuthenticatorType=RegisteredAuthenticator.AuthenticatorTypes.Steam, Icon="SteamAuthenticatorIcon.png"}
+		};
+
+		public static ResourceManager StringResources = new ResourceManager(typeof(WinAuth.Resources.strings).FullName, typeof(WinAuth.Resources.strings).Assembly);
+
+    /// <summary>
+    /// The main entry point for the application.
+    /// </summary>
+    [STAThread]
+    static void Main()
+    {
+			try
+			{
+				using (var instance = new SingleGlobalInstance(2000))
+				{
+					if (!System.Diagnostics.Debugger.IsAttached)
+					{
+						AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+						Application.ThreadException += OnThreadException;
+						Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+
+						try
+						{
+							main();
+						}
+						catch (Exception ex)
+						{
+							LogException(ex);
+							throw;
+						}
+					}
+					else
+					{
+						main();
+					}
+				}
+			}
+			catch (TimeoutException)
+			{
+				// find the window or notify window
+				foreach (var process in Process.GetProcesses())
+				{
+					if (process.ProcessName == APPLICATION_NAME)
+					{
+						process.Refresh();
+
+						var hwnd = process.MainWindowHandle;
+						if (hwnd == (IntPtr)0)
+						{
+							hwnd = WinAPI.FindWindow(null, APPLICATION_TITLE);
+						}
+
+						// send it the open message
+						WinAPI.SendMessage(hwnd, WinAPI.WM_USER + 1, 0, (IntPtr)0);
+						return;
+					}
+				}
+
+				// fallback
+				MessageBox.Show(string.Format(strings.AlreadyRunning, APPLICATION_NAME), APPLICATION_TITLE, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+			}
+    }
+
+		static void OnThreadException(object sender, System.Threading.ThreadExceptionEventArgs e)
+		{
+			LogException(e.Exception as Exception);
+		}
+
+		static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
+		{
+			LogException(e.ExceptionObject as Exception);
+		}
+
+		public static void LogException(Exception ex)
+		{
+			// add catch for unknown application exceptions to try and get closer to bug
+			StringBuilder capture = new StringBuilder();
+			//
+			try
+			{
+				Exception e = ex;
+				capture.Append(e.Message).Append(Environment.NewLine);
+				while (e != null)
+				{
+					capture.Append(new StackTrace(e, true).ToString()).Append(Environment.NewLine);
+					e = e.InnerException;
+				}
+				//
+				string dir = Path.Combine(System.Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), WinAuthMain.APPLICATION_NAME);
+				if (Directory.Exists(dir) == false)
+				{
+					dir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+				}
+				File.WriteAllText(Path.Combine(dir, "winauth.log"), capture.ToString());
+			}
+			catch (Exception) { }
+
+			try
+			{
+				ExceptionForm report = new ExceptionForm();
+				report.ErrorException = ex;
+				report.TopMost = true;
+				if (_form != null && _form.Config != null)
+				{
+					report.Config = _form.Config;
+				}
+				if (report.ShowDialog() == DialogResult.Cancel)
+				{
+					Process.GetCurrentProcess().Kill();
+				}
+			}
+			catch (Exception) { }
+		}
+
+		private static WinAuthForm _form;
+
+		private static void main()
+		{
+			// Fix #226: set to use TLS1.2
+			try
+			{
+				ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
+			}
+			catch (Exception)
+			{
+				// not 4.5 installed - we could prompt, but not for now
+			}
+
+			// Issue #53: set a default culture
+			if (System.Threading.Thread.CurrentThread.CurrentCulture == null || System.Threading.Thread.CurrentThread.CurrentUICulture == null)
+			{
+				CultureInfo ci = new CultureInfo("en"); // or en-US, en-GB
+				System.Threading.Thread.CurrentThread.CurrentCulture = ci;
+				System.Threading.Thread.CurrentThread.CurrentUICulture = ci;
+			}
+
+			strings.Culture = System.Threading.Thread.CurrentThread.CurrentUICulture;
+
+			Application.EnableVisualStyles();
+			Application.SetCompatibleTextRenderingDefault(false);
+
+			_form = new WinAuthForm();
+			Application.Run(_form);
+		}
+  }
+}

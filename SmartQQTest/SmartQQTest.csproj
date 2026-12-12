@@ -1,0 +1,52 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net7.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImportWindowsDesktopTargets>true</ImportWindowsDesktopTargets>
+  </PropertyGroup>
+  <PropertyGroup>
+    <StartupObject />
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
+    <PackageReference Include="Mono.Posix" Version="7.1.0-final.1.21458.1" />
+    <PackageReference Include="Mono.Unix" Version="7.1.0-final.1.21458.1" />
+    <PackageReference Include="System.Data.DataSetExtensions" Version="4.5.0" />
+    <PackageReference Include="Microsoft.AspNetCore.SystemWebAdapters" Version="1.3.0" />
+    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="7.0.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="System.IO.Pipelines" Version="7.0.0" />
+    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />
+    <PackageReference Include="System.Text.Encodings.Web" Version="7.0.0" />
+    <PackageReference Include="System.Text.Json" Version="7.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="CustomLogger.cs" />
+    <Compile Remove="CustomLoginSolver.cs" />
+    <Compile Remove="CustomQRCodeLoginListener.cs" />
+    <Compile Remove="MessageHandler.cs" />
+    <Compile Remove="MessageSubscriber.cs" />
+    <Compile Remove="NetworkLogSupplier.cs" />
+    <Compile Remove="Selenium.cs" />
+    <Compile Remove="Selenium.Designer.cs" />
+    <Compile Remove="SmartQQClient.cs" />
+    <Compile Remove="UnsafeDevice.cs" />
+    <Compile Remove="UnsafeDevice.Designer.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Remove="Selenium.resx" />
+    <EmbeddedResource Remove="UnsafeDevice.resx" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Lagrange.Core\Lagrange.Core\Lagrange.Core.csproj" />
+    <ProjectReference Include="..\..\Sora\Sora\Sora.csproj" />
+    <ProjectReference Include="..\winauth-master\WinAuth\WinAuth.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="poem.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+</Project>
