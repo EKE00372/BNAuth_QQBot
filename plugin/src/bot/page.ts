@@ -1,6 +1,7 @@
 import type { Coordinator, Services } from '../coordinator.js'
 import type { LogQuery, Notice } from '../contracts.js'
 import { groupIds } from './files.js'
+import { isReplyRuleList } from '../unattended/replies.js'
 
 export const prefix = '/api/bnauth-qqbot'
 const reply = (data: unknown = null) => Response.json({ success: true, data })
@@ -95,6 +96,17 @@ export class Page {
     try {
       switch (path) {
         case prefix + '/apply': await this.app.apply(groupIds(input)); break
+        case prefix + '/rules': return reply(this.app.replyRules())
+        case prefix + '/images': {
+          const names = await this.services.replies.images()
+          return this.stream === channel ? reply(names) : refuse()
+        }
+        case prefix + '/replies': {
+          const rules = (input as { rules?: unknown } | null)?.rules
+          if (!isReplyRuleList(rules)) return refuse(400)
+          const issues = await this.app.applyReplies(rules)
+          return this.stream === channel ? reply(issues) : refuse()
+        }
         case prefix + '/refresh': await this.app.refresh(); break
         case prefix + '/reload': await this.app.reload(); break
         case prefix + '/groups':

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { setImmediate as settled } from 'node:timers/promises'
 import { Coordinator } from '../lib/coordinator.js'
 import { Page, prefix } from '../lib/bot/page.js'
+import { normalizeCommand } from '../lib/unattended/replies.js'
 import { table, rows } from './fixtures/tables.mjs'
 
 const a = '99999', b = '100000', c = '200000'
@@ -17,6 +18,7 @@ async function scenario(t, selected = [a, b]) {
   const log = []
   const sent = []
   let selection = selected
+  let rules = []
   const host = {
     subscribe(receiver) {
       subscribers.add(receiver)
@@ -32,6 +34,15 @@ async function scenario(t, selected = [a, b]) {
   }
   const services = {
     version: 'test',
+    replies: {
+      async read() { return rules },
+      async save(next) {
+        rules = next.map(({ command, reply }) => ({ command: normalizeCommand(command), reply }))
+        return []
+      },
+      async render(reply) { return [reply] },
+      async idle() {},
+    },
     config: {
       async read() { return selection.slice() },
       async save(ids) { selection = ids.slice(); return selection.slice() },
@@ -562,7 +573,7 @@ async function replies(t) {
 test('跨核心同群合併、逐行提及、跨群排隊，發送才按當下週期生成。後台關閉仍處理', async t => {
   const ctx = await replies(t)
   ctx.ask(c)
-  assert.deepEqual(ctx.sent[0].lines, [{text:'07081804 | 雲起時', people:['2']}])
+  assert.deepEqual(ctx.sent[0].lines, [{parts:['07081804 | 雲起時'], people:['2']}])
   await ctx.tick(200)
   ctx.ask(a)
   ctx.ask(a)
@@ -578,11 +589,11 @@ test('跨核心同群合併、逐行提及、跨群排隊，發送才按當下�
   assert.equal(ctx.sent.length,1)
   await ctx.tick(1)
   assert.equal(ctx.sent[1].lines.length,2)
-  assert.deepEqual(ctx.sent[1].lines[0],{text:'14050471 | 雲起時',people:['2','3']})
-  assert.match(ctx.sent[1].lines[1].text,/^[0-9]{8} [|] 雲起時$/)
+  assert.deepEqual(ctx.sent[1].lines[0],{parts:['14050471 | 雲起時'],people:['2','3']})
+  assert.match(ctx.sent[1].lines[1].parts[0],/^[0-9]{8} [|] 雲起時$/)
   assert.deepEqual(ctx.sent[1].lines[1].people,['2'])
   const result = ctx.log.find(row => row.kind === 'accepted' && row.meta.group === a)
-  assert.deepEqual(result.meta,{group:a,received:ctx.sent[0].at+200,count:4})
+  assert.deepEqual(result.meta,{group:a,prefix:'-',received:ctx.sent[0].at+200,count:4})
   ctx.app.detach(true)
   ctx.message(a,'2',{text:'-A'})
   ctx.ask(a)
@@ -672,4 +683,165 @@ test('明確失敗、結果不明、逾時均不重送。逾時和換號後不�
   await ctx.tick(20000)
   assert.equal(ctx.host.send.mock.callCount(),4)
   assert.deepEqual(ctx.log.filter(r => r.meta?.group && r.kind!=='received').map(r=>r.kind),['failed','unknown','unknown'])
+})
+
+const guide = { command: '!Guide', reply: '  https://xxxx.com  🌟\n12.2PTR 測試指南  ' }
+const meeting = { command: '!集合', reply: '週五集合' }
+
+test('自動回覆只認完整純文字，資料表不可用時仍能於關頁後回覆，收訊不讀檔', async t => {
+  const ctx = await scenario(t)
+  await ctx.app.applyReplies([guide])
+  ctx.services.readTable = async () => { throw Error() }
+  await ctx.app.reload()
+  assert.equal(ctx.state().table.status, 'error')
+  const read = t.mock.method(ctx.services.replies, 'read')
+  await ctx.connect()
+  for (const text of ['!guide','Guide','!Guide ',' !Guide','!Guide\n','!Guide !Guide','!Gu　ide','！Guide']) {
+    ctx.message(a, text, { text })
+  }
+  for (const bad of [{ plain:false }, { self:true }, { sender:undefined }, { id:'' }, { id:undefined }]) {
+    ctx.message(a, JSON.stringify(bad), { text:guide.command, ...bad })
+  }
+  ctx.message(c, '未追蹤', { text:guide.command })
+  ctx.message(a, '收到', { text:guide.command })
+  ctx.message(a, '收到', { text:guide.command })
+  await settled()
+  assert.equal(ctx.log.filter(item => item.kind === 'received').length, 1)
+  assert.deepEqual(ctx.sent.map(item => item.lines), [[{ parts:[guide.reply], people:['2'] }]])
+  assert.equal(read.mock.callCount(), 0)
+  assert.doesNotMatch(JSON.stringify(ctx.log), /Guide|xxxx|測試指南/)
+})
+
+test('同群不同前綴分開排隊，跨群共用 2 秒。合併保持首筆順序及每條指令的提及', async t => {
+  const ctx = await replies(t)
+  await ctx.app.applyReplies([guide, meeting])
+  ctx.ask(c)
+  ctx.ask(a, guide.command)
+  ctx.ask(b)
+  ctx.ask(a)
+  ctx.ask(a, meeting.command, '4')
+  ctx.ask(a, '-B')
+  ctx.ask(a, guide.command, '3')
+  ctx.ask(a, guide.command)
+  ctx.app.suspend()
+  await ctx.tick(1999)
+  assert.equal(ctx.sent.length,1)
+  await ctx.tick(1)
+  assert.deepEqual(ctx.sent[1].lines, [
+    { parts:[guide.reply], people:['2','3'] },
+    { parts:[meeting.reply], people:['4'] },
+  ])
+  const accepted = ctx.log.filter(item => item.kind === 'accepted').at(-1).meta
+  assert.equal(accepted.prefix,'!')
+  assert.equal(accepted.count,4)
+  await ctx.tick(2000)
+  await ctx.tick(2000)
+  assert.deepEqual(ctx.sent.map(v => [v.group,v.at-ctx.sent[0].at]), [[c,0],[a,2000],[b,4000],[a,6000]])
+  assert.equal(ctx.sent[3].lines.length, 2)
+})
+
+test('未變更及保存失敗保留規則和排隊。重試成功只取消所有群的 !，重載失敗只停用 !', async t => {
+  const ctx = await replies(t)
+  await ctx.app.applyReplies([guide, meeting])
+  const store = ctx.services.replies
+  const save = t.mock.method(store, 'save')
+  const updated = [{ ...guide, reply:'新版' }, meeting]
+  ctx.ask(c)
+  ctx.ask(a, meeting.command)
+  await ctx.app.applyReplies([{ ...guide, command:'Guide' }, meeting])
+  assert.equal(save.mock.callCount(), 0)
+  save.mock.mockImplementationOnce(async () => { throw Error('套用失敗，請重試。') })
+  await assert.rejects(ctx.app.applyReplies(updated))
+  assert.deepEqual(ctx.app.replyRules(), [guide, meeting])
+  await ctx.tick(2000)
+  assert.equal(ctx.sent[1].lines[0].parts[0], meeting.reply)
+  for (const fail of [false, true]) {
+    const before = ctx.sent.length
+    ctx.ask(b, meeting.command)
+    ctx.ask(a)
+    ctx.ask(a, guide.command)
+    ctx.ask(b)
+    const loading = Promise.withResolvers()
+    store.read = () => loading.promise
+    const applying = ctx.app.applyReplies(fail ? [meeting] : updated)
+    await settled()
+    ctx.ask(c, meeting.command)
+    if (fail) loading.reject(Error('自動回覆檔損毀，請修復後重載外掛。'))
+    else loading.resolve(updated)
+    if (fail) await assert.rejects(applying)
+    else await applying
+    await ctx.tick(2000)
+    await ctx.tick(2000)
+    assert.deepEqual(ctx.sent.slice(before).map(item => item.group),[a,b])
+    ctx.ask(c, guide.command)
+    await ctx.tick(2000)
+    assert.equal(ctx.sent.length, before + (fail ? 2 : 3))
+    if (fail) assert.match(ctx.state().replies.error,/修復/)
+    else assert.deepEqual(ctx.sent.at(-1).lines[0].parts, ['新版'])
+  }
+})
+
+test('資料表成功或失敗重載只取消 - ，保留兩群 ! 的順序和間隔', async t => {
+  const ctx = await replies(t)
+  await ctx.app.applyReplies([guide])
+  for (const fail of [false,true]) {
+    ctx.ask(c)
+    ctx.ask(b)
+    ctx.ask(a, guide.command)
+    ctx.ask(a)
+    ctx.ask(b, guide.command)
+    if (fail) ctx.services.readTable = async () => '{'
+    await ctx.app.reload()
+    await ctx.tick(2000)
+    await ctx.tick(2000)
+    await ctx.tick(2000)
+  }
+  assert.deepEqual(ctx.sent.map(item => item.group), [c,a,b,c,a,b])
+  assert.deepEqual(ctx.sent.filter(item => item.group !== c).map(item => item.lines[0].parts[0]),
+    Array(4).fill(guide.reply))
+})
+
+test('缺圖僅略過該指令。等候讀圖仍可合併請求人，從實際發送開始計算間隔', async t => {
+  const ctx = await replies(t)
+  const pic = { command:'!圖片', reply:'前[圖片:集合.gif]後' }
+  await ctx.app.applyReplies([guide, pic])
+  const reading = Promise.withResolvers()
+  ctx.services.replies.render = async text => text === pic.reply ? reading.promise : [text]
+  ctx.ask(c)
+  ctx.ask(a, guide.command)
+  await ctx.tick(1000)
+  ctx.ask(a, pic.command, '6')
+  ctx.ask(b)
+  await ctx.tick(1000)
+  ctx.ask(a, guide.command, '4')
+  await ctx.tick(450)
+  reading.reject(Error('集合.gif'))
+  await settled()
+  assert.deepEqual(ctx.sent[1].lines, [{ parts:[guide.reply], people:['2','4'] }])
+  const timeline = ctx.log.filter(item => item.meta?.group === a && item.kind !== 'received')
+  assert.deepEqual(timeline.map(item => [item.kind, item.meta.received - ctx.sent[0].at, item.meta.count]),
+    [['imageFailed',1000,undefined],['accepted',0,2]])
+  assert.doesNotMatch(JSON.stringify(ctx.log), /gif|指南|圖片/)
+  await ctx.tick(1999)
+  assert.equal(ctx.sent.length, 2)
+  await ctx.tick(1)
+  assert.equal(ctx.sent[2].group, b)
+})
+
+test('讀圖中取消追蹤、重載、斷線、換號或停用後，不發送晚到的舊回覆', async t => {
+  const ctx = await replies(t)
+  for (const op of ['remove','reload','disconnect','switch','stop']) {
+    const reading = Promise.withResolvers()
+    await ctx.app.applyReplies([{ ...meeting, reply:op + '[圖片:集合.gif]' }])
+    ctx.services.replies.render = () => reading.promise
+    ctx.ask(a,meeting.command)
+    if (op === 'remove') { await ctx.app.apply([b,c]); await ctx.app.apply([a,b,c]) }
+    if (op === 'reload') await ctx.app.applyReplies([meeting])
+    if (op === 'disconnect') { await ctx.connect('1',false); await ctx.connect() }
+    if (op === 'switch') { await ctx.connect('2'); await ctx.connect() }
+    if (op === 'stop') await ctx.app.stop()
+    reading.resolve(['過期'])
+    await ctx.tick(2000)
+  }
+  assert.equal(ctx.sent.length, 0)
 })

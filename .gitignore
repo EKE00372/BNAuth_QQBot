@@ -36,6 +36,9 @@ config.json
 config.json.*
 alias.json
 alias.json.*
+replies.json
+replies.json.*
+images/
 *.bnauth
 .BNAuth.bnauth.*
 /*.xml

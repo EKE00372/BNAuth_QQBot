@@ -9,7 +9,12 @@ export interface Incoming {
   account: string; group: string; id?: string; nickname: string; text: string
   time: number; self: boolean; sender?: string; plain: boolean
 }
-export interface ReplyLine { text: string; people: string[] }
+export type Prefix = '-' | '!'
+export type ReplyPart = string | { bytes: Uint8Array; mime: string }
+export interface ReplyLine { parts: ReplyPart[]; people: string[] }
+export interface ReplyRule { command: string; reply: string }
+export interface ReplyIssue { index: number; field: 'command'|'reply'; message: string }
+export interface ReplyState { count: number; error: string; pending: boolean; revision: number }
 export type SendResult = 'accepted' | 'failed' | 'unknown'
 export interface Connection { account: string; online: boolean }
 export interface Membership { group: string; joined: boolean }
@@ -30,6 +35,7 @@ export interface LogEntry {
   time: number; source: string; stage: string; result: string
   group?: string; received?: number; count?: number; detail?: string
 }
+export type LogMeta = Pick<LogEntry, 'group'|'count'|'received'> & { prefix?: Prefix }
 export interface LogQuery { group?: string; from?: number; to?: number; search?: string; full?: boolean }
 export interface TableState {
   path: string; status: 'loading'|'ready'|'error'
@@ -41,7 +47,7 @@ export interface Snapshot {
   loading: 'idle'|'loading'|'error'
   groups: GroupRow[]; saved: string[]; active: string[]; watching: string[]
   configError: string; pending: boolean; failed?: string[]
-  chats: Record<string, Chat[]>; table: TableState
+  chats: Record<string, Chat[]>; table: TableState; replies: ReplyState
   logError: boolean; unsaved: LogEntry[]; logRevision: number
 }
 export type Notice =
@@ -51,6 +57,9 @@ export type Notice =
 export interface Dashboard {
   subscribe(fn: (event: Notice) => void): () => void
   apply(ids: string[]): Promise<void>
+  replyRules(): Promise<ReplyRule[]>
+  images(): Promise<string[]>
+  applyReplies(rules: ReplyRule[]): Promise<ReplyIssue[]>
   refresh(): Promise<void>
   reload(): Promise<void>
   logs(query: LogQuery): Promise<LogEntry[]>

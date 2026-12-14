@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { join } from 'node:path'
-import { compareIds } from '../contracts.js'
+import { compareIds, type ReplyIssue, type ReplyPart, type ReplyRule } from '../contracts.js'
+import { imageMime, isReplyRuleList, normalizeCommand, splitReply, validateRules } from '../unattended/replies.js'
 
 export async function readUtf8(path: string): Promise<string> {
   return new TextDecoder('utf-8', { fatal: true }).decode(await fs.readFile(path))
@@ -38,47 +39,109 @@ export class Serial {
   idle(): Promise<void> { return this.tail }
 }
 
-async function readConfig(path: string): Promise<string[]> {
-  let bytes: Buffer
-  try {
-    bytes = await fs.readFile(path)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw new Error('設定檔讀取失敗，請檢查權限。')
+abstract class ListStore<T> {
+  protected readonly queue = new Serial()
+
+  constructor(private readonly path: string, private readonly parse: (value: unknown) => T[],
+    private readonly readError: string, private readonly formatError: string) {}
+
+  read(): Promise<T[]> { return this.queue.run(() => this.load()) }
+  idle(): Promise<void> { return this.queue.idle() }
+
+  private async load(): Promise<T[]> {
+    let bytes: Buffer
+    try {
+      bytes = await fs.readFile(this.path)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw new Error(this.readError)
+    }
+    try {
+      return this.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
+    } catch {
+      throw new Error(this.formatError)
+    }
   }
-  try {
-    return groupIds(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
-  } catch {
-    throw new Error('設定檔損毀，請修復。')
+
+  protected async replace(next: T[]) {
+    const text = JSON.stringify(next)
+    if (JSON.stringify(await this.load()) === text) return
+    const tmp = this.path + '.' + randomUUID() + '.tmp'
+    try {
+      await fs.writeFile(tmp, text, { flag: 'wx', flush: true })
+      if (await readUtf8(tmp) !== text) throw new Error()
+      await fs.rename(tmp, this.path)
+    } catch {
+      await fs.unlink(tmp).catch(() => {})
+      throw new Error('套用失敗，請重試。')
+    }
   }
 }
 
-export class ConfigStore {
-  private readonly path: string
-  private readonly queue = new Serial()
-
-  constructor(root: string) { this.path = join(root, 'config.json') }
-
-  read(): Promise<string[]> { return this.queue.run(() => readConfig(this.path)) }
-  idle(): Promise<void> { return this.queue.idle() }
+export class ConfigStore extends ListStore<string> {
+  constructor(root: string) {
+    super(join(root, 'config.json'), groupIds, '設定檔讀取失敗，請檢查權限。', '設定檔損毀，請修復。')
+  }
 
   async save(ids: string[]): Promise<string[]> {
     const next = groupIds(ids)
     return this.queue.run(async () => {
-      const current = await readConfig(this.path)
-      if (current.length === next.length && current.every((id, i) => id === next[i])) return current
-
-      const tmp = this.path + '.' + randomUUID() + '.tmp'
-      const text = JSON.stringify(next)
-      try {
-        await fs.writeFile(tmp, text, { flag: 'wx', flush: true })
-        if (await readUtf8(tmp) !== text) throw new Error()
-        await fs.rename(tmp, this.path)
-        return next
-      } catch {
-        await fs.unlink(tmp).catch(() => {})
-        throw new Error('套用失敗，請重試。')
-      }
+      await this.replace(next)
+      return next
     })
+  }
+}
+
+function normalized(rules: ReplyRule[]) {
+  return rules.map(({ command, reply }) => ({ command: normalizeCommand(command), reply }))
+}
+
+export class ReplyStore extends ListStore<ReplyRule> {
+  private readonly directory: string
+
+  constructor(root: string) {
+    super(join(root, 'replies.json'), value => {
+      if (!isReplyRuleList(value) || validateRules(value).length) throw new Error()
+      return normalized(value)
+    }, '自動回覆檔讀取失敗，請檢查權限後重載外掛。', '自動回覆檔損毀，請修復後重載外掛。')
+    this.directory = join(root, 'images')
+  }
+
+  async images(): Promise<string[]> {
+    try {
+      if (!(await fs.lstat(this.directory)).isDirectory()) return []
+      const files = await fs.readdir(this.directory, { withFileTypes: true })
+      return files.filter(file => file.isFile() && imageMime(file.name)).map(file => file.name).sort()
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw new Error('圖片目錄讀取失敗，請檢查權限。')
+    }
+  }
+
+  save(rules: ReplyRule[]): Promise<ReplyIssue[]> {
+    return this.queue.run(async () => {
+      const images = rules.some(row => row.reply.includes('[圖片:')) ? await this.images() : undefined
+      const issues = validateRules(rules, images)
+      if (!issues.length) await this.replace(normalized(rules))
+      return issues
+    })
+  }
+
+  async render(reply: string): Promise<ReplyPart[]> {
+    const result: ReplyPart[] = []
+    let checked = false
+    for (const part of splitReply(reply)) {
+      if (typeof part === 'string') {
+        result.push(part)
+        continue
+      }
+      // 目錄和圖片都不跟隨連結，發送時才讀取原檔。
+      if (!checked && !(await fs.lstat(this.directory)).isDirectory()) throw new Error('圖片目錄無效。')
+      checked = true
+      const path = join(this.directory, part.name)
+      if (!(await fs.lstat(path)).isFile()) throw new Error('圖片檔案無效。')
+      result.push({ bytes: await fs.readFile(path), mime: part.mime })
+    }
+    return result
   }
 }

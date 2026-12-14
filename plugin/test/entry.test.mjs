@@ -82,10 +82,20 @@ test('SDK 載入入口，後台單開、重連、離開、重開及實例間讀�
   const { reader, state } = await read(first)
   assert.deepEqual(state.active, [])
   assert.equal(state.qq,'offline')
-  for (const route of ['watch','apply','refresh','groups','reload','logs','close']) {
+  for (const route of ['watch','apply','refresh','groups','reload','logs','rules','images','replies','close']) {
     assert.equal((await request(other,route,[])).status,409)
   }
   assert.equal((await readdir(dir)).includes('config.json'),false)
+  assert.equal(state.replies.count, 0)
+  const rules = [{ command: '集合', reply: '  週五集合 🌙\n' }]
+  const field = async (op, body) => (await (await request(first, op, body)).json()).data
+  assert.deepEqual(await field('rules', null), [])
+  assert.deepEqual(await field('images', null), [])
+  assert.equal((await request(first, 'replies', { rules: [null] })).status, 400)
+  assert.equal((await field('replies', { rules: [...rules,...rules] }))[0].field, 'command')
+  assert.equal((await readdir(dir)).includes('replies.json'), false)
+  assert.deepEqual(await field('replies', { rules }), [])
+  assert.deepEqual(await field('rules', null), [{ ...rules[0], command: '!集合' }])
   assert.equal((await request(first,'apply',['10','2'])).status,200)
   await reader.cancel()
   assert.equal((await request(other,'watch')).status,409)
@@ -96,12 +106,18 @@ test('SDK 載入入口，後台單開、重連、離開、重開及實例間讀�
   await stops.pop()()
   assert.equal((await request(other,'logs',{})).status,404)
   await plugin.apply(ctx)
-  assert.deepEqual((await read(first)).state.saved,['2','10'])
+  const reopened = (await read(first)).state
+  assert.deepEqual(reopened.saved,['2','10'])
+  assert.equal(reopened.replies.count, 1)
+  assert.equal((await field('rules', null))[0].reply, rules[0].reply)
+  assert.deepEqual(await field('replies', { rules: [] }), [])
   assert.equal((await request(first,'apply',[])).status,200)
   await stops.pop()()
   assert.equal(await readFile(join(dir,'config.json'),'utf8'),'[]')
+  assert.equal(await readFile(join(dir,'replies.json'),'utf8'),'[]')
   const files = await readdir(join(dir,'logs'))
   assert.equal(files.length,1)
   const text = await readFile(join(dir,'logs',files[0]),'utf8')
   assert.equal(text.match(/已啟動/g).length,1)
+  assert.doesNotMatch(text, /集合|🌙/)
 })

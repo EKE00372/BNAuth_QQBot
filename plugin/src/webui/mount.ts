@@ -2,6 +2,7 @@ import { botTitle, type Dashboard, type Snapshot, type TableState } from '../con
 import { conversation } from './chat.js'
 import { selection } from './groups.js'
 import { journal } from './journal.js'
+import { replies } from './replies.js'
 import { layout } from './layout.js'
 import { clock, el, type Find } from './view.js'
 import css from './dashboard.css'
@@ -47,6 +48,7 @@ export function mount(root: HTMLElement, api: Dashboard): () => void {
   const groups = selection(find, api)
   const chat = conversation(find)
   const logs = journal(find, api)
+  const rules = replies(find, api)
   let state: Snapshot | undefined
   let connected = false
   let disposed = false
@@ -74,6 +76,7 @@ export function mount(root: HTMLElement, api: Dashboard): () => void {
     groups.update(state, online)
     chat.update(state, reconnect)
     logs.update(state, online)
+    rules.update(state.replies, online)
     tableStatus(find, state.table)
     reload.disabled = !online || reloading || state.table.status === 'loading'
   }
@@ -96,6 +99,7 @@ export function mount(root: HTMLElement, api: Dashboard): () => void {
     disposed = true
     groups.dispose()
     logs.dispose()
+    rules.dispose()
     chat.dispose()
   }
   const unsubscribe = api.subscribe(event => {

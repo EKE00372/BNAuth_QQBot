@@ -94,7 +94,7 @@ export function connect(ctx: WebUIContext): Dashboard {
       if (done || local !== generation) throw Error()
       return data
     } catch (error) {
-      if (!done && local === generation && route !== 'groups' && route !== 'logs') stream?.abort()
+      if (!done && local === generation && ['apply', 'refresh', 'reload'].includes(route)) stream?.abort()
       throw error
     }
   }
@@ -142,6 +142,9 @@ export function connect(ctx: WebUIContext): Dashboard {
       return close
     },
     apply: ids => action('apply', ids),
+    replyRules: () => call('rules'),
+    images: () => call('images'),
+    applyReplies: rules => call('replies', { rules }),
     refresh: () => action('refresh'),
     reload: () => action('reload'),
     logs: query => call('logs', query),

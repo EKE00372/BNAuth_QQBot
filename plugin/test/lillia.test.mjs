@@ -92,8 +92,8 @@ test('SDK 合併多行、逐人提及，只送一則，文字中的標記不會�
   const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
   const close = host.subscribe(receiver)
   const result = await host.send('10001', '99999', [
-    { text: '甲 <at/> & 乙', people: ['10002', '10003'] },
-    { text: '丙', people: ['10002'] },
+    { parts: ['甲 <at/> & 乙'], people: ['10002', '10003'] },
+    { parts: ['丙'], people: ['10002'] },
   ])
   assert.equal(result, 'accepted')
   assert.deepEqual(bot.sent, [{
@@ -103,11 +103,33 @@ test('SDK 合併多行、逐人提及，只送一則，文字中的標記不會�
   close()
 })
 
+test('SDK 圖文交錯和純圖片合併送出，保留動圖、排版與各自提及', async t => {
+  const { app, host, receiver } = await setup(t)
+  const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
+  const close = host.subscribe(receiver)
+  // 1 × 1 黑白兩影格，前後放入不屬於圖片的位元組。
+  const gif = 'R0lGODlhAQABAIAAAAAAAP///yH5BAAUAAAALAAAAAABAAEAAAICRAEAIfkEABQAAAAsAAAAAAEAAQAAAgJMAQA7'
+  const bytes = new Uint8Array([0, ...Buffer.from(gif, 'base64'), 0]).subarray(1, -1)
+  const image = { bytes, mime: 'image/gif' }
+  const text = '  指南 🐤\nhttps://example.test/ '
+  const result = await host.send('10001', '99999', [
+    { parts: [text, image, '\n集合  '], people: ['10002'] },
+    { parts: [image], people: ['10003'] },
+  ])
+  assert.equal(result, 'accepted')
+  const tag = '<img src="data:image/gif;base64,' + gif + '"/>'
+  assert.deepEqual(bot.sent, [{
+    channelId: '99999',
+    content: text + tag + '\n集合   <at id="10002"/>\n' + tag + ' <at id="10003"/>',
+  }])
+  close()
+})
+
 test('SDK 發送失敗、等候回傳逾時及沒有回執時不重送', async t => {
   const { app, host, receiver } = await setup(t)
   const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
   const close = host.subscribe(receiver)
-  const send = () => host.send('10001', '99999', [{ text: '甲', people: ['10002'] }])
+  const send = () => host.send('10001', '99999', [{ parts: ['甲'], people: ['10002'] }])
   const cancel = app.ctx.on('bot/before-send', async () => [])
   assert.equal(await send(), 'unknown')
   assert.deepEqual(bot.sent, [])
@@ -162,7 +184,7 @@ test('SDK 上下線、換號及入退群事件只處理當前帳號，重載後�
   const second = app.bot({ platform: 'ntqq', selfId: '10003' })
   await first.receive('舊帳號', { guildId: '99999' })
   await second.receive('新帳號', { guildId: '99999' })
-  const lines = [{ text: '甲', people: ['10002'] }]
+  const lines = [{ parts: ['甲'], people: ['10002'] }]
   assert.equal(await host.send('10001', '99999', lines), 'failed')
   assert.equal(await host.send('10003', 'private:10002', lines), 'failed')
   assert.deepEqual(first.sent, [])
@@ -201,8 +223,8 @@ test('SDK 以宿主範圍判定整群限制，部分成員排除只影響實際�
   assert.equal(host.allowed('99999'), false)
   assert.equal(host.allowed('100000'), true)
   const send = () => host.send('10001', '99999', [
-    { text: '甲', people: ['blocked'] },
-    { text: '乙', people: ['blocked', '10002'] },
+    { parts: ['甲'], people: ['blocked'] },
+    { parts: ['乙'], people: ['blocked', '10002'] },
   ])
   assert.equal(await send(), 'failed')
   assert.deepEqual(bot.sent, [])

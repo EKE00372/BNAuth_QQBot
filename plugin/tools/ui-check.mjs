@@ -43,10 +43,13 @@ try {
       version, updated: now, qq: 'online', loading: 'idle', groups,
       saved: ['99999', '100000'], active: ['99999', '100000'], watching: ['100000', '99999'],
       configError: '', pending: false, chats: { 99999: messages, 100000: [] },
+      replies: { count: 0, pending: false, error: '', revision: 1 },
       table: { status: 'ready', path: 'D:\\Bot\\BNAuth_QQBot\\alias.json', last: { count: 15, time: now }, errors: [] },
       logError: false, unsaved: [], logRevision: 0,
     }
     window.session = state
+    window.rules = []
+    window.ruleWrites = 0
     window.send = patch => { Object.assign(state, patch); notify({ type: 'state', state: structuredClone(state) }) }
     const api = {
       subscribe(fn) {
@@ -66,6 +69,23 @@ try {
         })
       },
       async refresh() { window.send({ loading: 'idle' }) },
+      async replyRules() { return structuredClone(rules) },
+      async images() { return ['集合.gif', '據點.png'] },
+      async applyReplies(draft) {
+        const index = draft.findIndex(rule => rule.reply.includes('[圖片:缺圖.jpg]'))
+        if (index >= 0) return [{ index, field: 'reply', message: '找不到圖片「缺圖.jpg」。' }]
+        window.ruleWrites++
+        window.send({ replies: { ...state.replies, pending: true } })
+        if (window.failRules) {
+          window.send({ replies: { ...state.replies, pending: false } })
+          throw Error()
+        }
+        window.rules = structuredClone(draft)
+        if (window.loseResponse) window.notice({ type: 'disconnected' })
+        window.send({ replies: { pending: false, count: rules.length, error: '', revision: state.replies.revision + 1 } })
+        if (window.loseResponse) throw Error()
+        return []
+      },
       async reload() {
         window.send({ table: { ...state.table, status: 'error', errors: ['第 3 筆名稱為空。', '修復後請按「重新載入」。'] } })
       },
@@ -91,6 +111,69 @@ try {
     if (shots) await page.screenshot({ path: join(shots, name + '.png'), fullPage: true })
   }
   await snap('dashboard')
+  // 回覆編輯器共用一份草稿，套用時才一次提交。模擬缺圖、寫檔失敗及遺失回應。
+  const command = $('.rule input'), content = $('.rule textarea')
+  const applyRules = $('#rule-apply')
+  await $('#replies').click()
+  assert.equal(await applyRules.isDisabled(), true)
+  await $('#rule-add').click()
+  await command.fill('測試')
+  await content.fill('https://xxxx.com 12.2PTR測試指南')
+  await $('.rule-tools button').first().click()
+  assert.equal(await $('.rule>div').first().textContent(), '!測試')
+  await $('#rule-add').click()
+  await command.fill('!測試')
+  await content.fill('   ')
+  await applyRules.click()
+  assert.equal(await $('.rule-error').count(), 3)
+  assert.equal(await command.getAttribute('aria-invalid'), 'true')
+  await $('.rule-tools').last().locator('button').first().click()
+  await command.fill('集合')
+  await content.fill('[圖片:缺圖.jpg]')
+  await applyRules.click()
+  assert.match(await $('.rule-error').textContent(), /缺圖.jpg/)
+  assert.equal(await content.getAttribute('aria-invalid'), 'true')
+  assert.equal(await page.evaluate(() => ruleWrites), 0)
+  await content.fill('  集合 👋\n[圖片:據點.png]  ')
+  await content.evaluate(node => node.setSelectionRange(4, 4))
+  await $('.insert').click()
+  await $('.image-options button').first().click()
+  const draftText = '  集合[圖片:集合.gif] 👋\n[圖片:據點.png]  '
+  assert.equal(await content.inputValue(), draftText)
+  await snap('replies')
+  await page.evaluate(() => { window.failRules = true })
+  await applyRules.click()
+  assert.equal(await applyRules.textContent(), '重試')
+  assert.equal(await content.inputValue(), draftText)
+  assert.equal(await $('#replies').textContent(), '自動回覆（0）')
+  await page.evaluate(() => { window.failRules = false })
+  await applyRules.click()
+  assert.equal(await $('#rule-status').textContent(), '已生效')
+  assert.equal(await applyRules.isDisabled(), true)
+  assert.equal(await $('#replies').textContent(), '自動回覆（2）')
+  assert.equal(await $('.rule').last().locator('div').first().textContent(), '!集合')
+  await $('.rule-tools button').first().click()
+  await content.fill('放棄草稿')
+  await $('.rule-tools button').last().click()
+  await $('#rule-cancel').click()
+  await $('#replies').click()
+  assert.equal(await $('.rule').count(), 2)
+  assert.equal(await $('.rule').first().locator('div').nth(1).textContent(), 'https://xxxx.com 12.2PTR測試指南')
+  assert.equal(await $('.rule').last().locator('div').nth(1).textContent(), draftText)
+  await $('.rule-tools button').last().click()
+  await page.evaluate(() => { window.loseResponse = true })
+  await applyRules.click()
+  assert.equal(await $('#rule-status').textContent(), '已生效')
+  assert.equal(await applyRules.isDisabled(), true)
+  assert.equal(await page.evaluate(() => ruleWrites), 3)
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => send({ replies: { ...session.replies, error:'修復 replies.json 後請重載外掛。' } }))
+  await $('#replies').click()
+  assert.match(await $('#rule-status').textContent(), /修復/)
+  assert.equal(await $('#rule-add').isDisabled(), true)
+  assert.equal(await applyRules.isDisabled(), true)
+  await $('#reply-dialog .close').click()
+  await page.evaluate(() => send({ replies: { ...session.replies, error:'' } }))
   assert.equal(await $('#apply').isDisabled(), true)
   await $('.group').first().click()
   assert.equal(await $('#apply').isEnabled(), true)
@@ -317,7 +400,7 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
     assert.deepEqual(await $('main, header, section, .list, .messages, .events, .path, button').evaluateAll(nodes =>
       nodes.filter(node => node.scrollWidth > node.clientWidth).map(node => node.id || node.className)), [])
-    for (const selector of ['h1', '.status.restricted', '#apply', '#cancel', '#all', '#reload']) {
+    for (const selector of ['h1', '.status.restricted', '#apply', '#cancel', '#all', '#reload', '#replies']) {
       const box = await $(selector).boundingBox()
       assert.ok(box && box.x >= main.x && box.x + box.width <= main.x + width && box.y >= main.y && box.y + box.height <= page.viewportSize().height, selector)
     }

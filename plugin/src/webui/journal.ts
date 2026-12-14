@@ -37,7 +37,7 @@ function record(row: LogEntry, full: boolean, names: Map<string, string>) {
 }
 
 export function journal(find: Find, api: Dashboard) {
-  const dialog = find<HTMLDialogElement>('dialog')
+  const dialog = find<HTMLDialogElement>('#history')
   const all = find<HTMLButtonElement>('#all')
   const search = find<HTMLInputElement>('#search')
   let state: Snapshot
@@ -49,11 +49,11 @@ export function journal(find: Find, api: Dashboard) {
   let reading: Promise<unknown> | undefined
 
   function panel(full: boolean) {
-    const root = full ? 'dialog ' : '.activity '
+    const root = full ? '#history ' : '.activity '
     const scope = find<HTMLSelectElement>(root + '.scope')
     const date = find<HTMLInputElement>(root + '.date')
     const banner = find(root + '.write-error')
-    const target = find(full ? 'tbody' : '.events')
+    const target = find(full ? '#history tbody' : '.events')
     const scroll = full ? find('.archive') : target
     const clear = el('button', '', 'reset')
     clear.type = 'button'
@@ -88,7 +88,7 @@ export function journal(find: Find, api: Dashboard) {
       for (const row of rows) content.append(record(row, full, names))
       const empty = error ? '日誌讀取失敗' : '查無處理紀錄'
       if (full) {
-        find('dialog table').hidden = !rows.length && !missing.length
+        find('#history table').hidden = !rows.length && !missing.length
         find('#none').hidden = !!rows.length
         find('#none').textContent = empty
         find('#count').textContent = (state.logError ? '原有紀錄 ' : '共 ') + rows.length + ' 筆'

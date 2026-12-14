@@ -260,16 +260,21 @@ test('合併與錯誤只記群號、接收時間、筆數及固定摘要，跨 U
     text: '模擬聊天原文', media: '圖片檔案內容', secret: '測試密鑰',
     code: '88888888', reply: '回覆原文', error: '原始例外', detail: '私人摘要',
   }
-  for (const kind of ['received', 'accepted', 'failed', 'unknown']) await log.write(kind, meta)
+  for (const prefix of ['-', '!']) {
+    for (const kind of ['received', 'accepted']) await log.write(kind, { ...meta, prefix })
+  }
+  for (const kind of ['failed', 'unknown']) await log.write(kind, { ...meta, prefix: '!' })
   const rows = await log.query({ group: a })
-  assert.deepEqual(rows.map(r => r.result), ['結果不明', '發送失敗', '宿主已受理', '外掛已收到'])
-  assert.equal((await log.query({ search: '共合併 3 筆' })).length, 4)
+  assert.deepEqual(rows.map(r => r.result), ['結果不明', '發送失敗', '宿主已受理', '外掛已收到', '宿主已受理', '外掛已收到'])
+  assert.equal((await log.query({ search: '共合併 3 筆' })).length, 6)
+  assert.equal((await log.query({ search: '自動回覆' })).length, 4)
+  assert.equal((await log.query({ search: '自動發碼' })).length, 2)
   assert.ok(rows.every(row => row.group === a && row.received === meta.received && row.count === 3))
   const path = logPath(root, (await history(root))[0])
   const text = await fs.readFile(path, 'utf8')
   assert.doesNotMatch(text, /模擬聊天原文|圖片檔案內容|測試密鑰|88888888|回覆原文|原始例外|私人摘要/)
   await fs.appendFile(path, text.repeat(200))
-  assert.equal((await log.query(all)).length, 5 * 201)
+  assert.equal((await log.query(all)).length, 7 * 201)
   assert.equal((await log.query({ group: a })).length, 10)
   await log.write('loaded', { count: 0 })
   assert.equal((await log.query())[0].result, '已載入 0 筆')

@@ -151,11 +151,18 @@ export function createHost(ctx: Context): Host {
 
       // 背景發送不經過事件範圍過濾。排隊期間可能改過成員限制。
       const content: h[] = []
-      for (const { text, people } of lines) {
+      for (const { parts, people } of lines) {
         const targets = people.filter(id => allowed(group, id))
         if (!targets.length) continue
         if (content.length) content.push(h.text('\n'))
-        content.push(h.text(text))
+        for (const part of parts) {
+          if (typeof part === 'string') content.push(h.text(part))
+          else {
+            // SDK 編碼 Uint8Array 時會取整個底層陣列。用 Buffer 限定本張圖片的位元組範圍。
+            const { bytes, mime } = part
+            content.push(h.image(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), mime))
+          }
+        }
         for (const id of targets) content.push(h.text(' '), h('at', { id }))
       }
       if (!content.length) return 'failed'

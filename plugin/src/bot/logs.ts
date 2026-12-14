@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { botTitle, type LogEntry, type LogQuery } from '../contracts.js'
+import { botTitle, type LogEntry, type LogMeta, type LogQuery } from '../contracts.js'
 import { groupIds, Serial } from './files.js'
 
 // 只收事件種類和結構化數字。聊天內容、宿主回覆及例外原文均不進入日誌。
@@ -17,6 +17,10 @@ const events = {
   loadFailed: ['資料表', '載入', '載入失敗', '請查看資料表錯誤明細。'],
   reloaded: ['資料表', '重新載入', '已載入'],
   reloadFailed: ['資料表', '重新載入', '載入失敗', '已停用資料表。'],
+  repliesSaved: ['自動回覆', '套用', '已生效'],
+  repliesSaveFailed: ['自動回覆', '套用', '套用失敗', '未寫入回覆規則。'],
+  repliesLoadFailed: ['自動回覆', '載入', '載入失敗', '請修復 replies.json 後重載外掛。'],
+  imageFailed: ['群組', '回覆', '發送失敗', '圖片讀取失敗，已略過對應指令。'],
   received: ['群組', '接收', '外掛已收到'],
   accepted: ['群組', '回覆', '宿主已受理'],
   failed: ['群組', '回覆', '發送失敗', '未能送出回覆。'],
@@ -25,13 +29,15 @@ const events = {
 }
 
 export type EventKind = keyof typeof events
-type Metadata = Pick<LogEntry, 'group' | 'count' | 'received'>
-
-function entry(kind: EventKind, meta: Metadata = {}): LogEntry {
+function entry(kind: EventKind, meta: LogMeta = {}): LogEntry {
   const [source, stage, result, detail] = events[kind]
   const row: LogEntry = { time: Date.now(), source, stage, result }
   if (detail) row.detail = detail
   if (typeof meta.group === 'string' && /^\d+$/.test(meta.group)) row.group = row.source = meta.group
+  if (row.group && meta.prefix) {
+    const source = meta.prefix === '!' ? '自動回覆' : '自動發碼'
+    row.stage = source + (kind === 'received' ? ' · 接收' : ' · 發送')
+  }
   if (Number.isSafeInteger(meta.received)) row.received = meta.received
   if (Number.isSafeInteger(meta.count)) {
     if (row.group) row.count = meta.count
@@ -164,7 +170,7 @@ export class Journal {
     return this.write('start')
   }
 
-  write(kind: EventKind, meta?: Metadata): Promise<void> {
+  write(kind: EventKind, meta?: LogMeta): Promise<void> {
     const state = this.session
     const row = kind === 'start' ? state.start : entry(kind, meta)
     return state.queue.run(async () => {

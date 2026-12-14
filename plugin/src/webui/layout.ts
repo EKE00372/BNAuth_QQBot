@@ -21,6 +21,8 @@ export const layout = `
     <symbol id="folder" viewBox="0 0 24 24"><path d="M3 18V6c0-1.2.8-2 2-2h5l2 3h7c1.1 0 2 .9 2 2v2M3 18l2.5-7H22l-2.5 7q-.5 2-2.5 2H5q-2 0-2-2Z"/></symbol>
     <symbol id="db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8.5" ry="3.3"/><path d="M3.5 5v14c0 4.4 17 4.4 17 0V5M3.5 12c0 4.4 17 4.4 17 0"/></symbol>
     <symbol id="reload-icon" viewBox="0 0 24 24"><path d="M20.5 10a8.5 8.5 0 1 0-.8 6M20.5 4.5v6h-6"/></symbol>
+    <symbol id="reply-icon" viewBox="0 0 24 24"><path d="m10 5-7 6 7 6v-4c5 0 8 1 11 6-1-8-4-10-11-10Z"/></symbol>
+    <symbol id="image-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m4 18 5-5 3 3 5-6 4 4"/></symbol>
   </defs>
 </svg>
 <main class="sheet" lang="zh-Hant">
@@ -89,13 +91,16 @@ export const layout = `
       </div>
     </div>
     <p class="detail-error" hidden></p>
-    <button id="reload" type="button"><svg class="i"><use href="#reload-icon"/></svg>重新載入</button>
+    <span class="table-tools">
+      <button id="reload" type="button"><svg class="i"><use href="#reload-icon"/></svg>重新載入</button>
+      <button id="replies" type="button" aria-haspopup="dialog"><svg class="i"><use href="#reply-icon"/></svg><span>自動回覆（0）</span></button>
+    </span>
   </section>
 </main>
-<dialog aria-labelledby="history-title">
+<dialog id="history" aria-labelledby="history-title">
   <div class="banner">
     <h2 id="history-title"><svg class="i"><use href="#pulse"/></svg>完整日誌</h2>
-    <button id="close" aria-label="關閉完整日誌"><svg class="i"><use href="#x"/></svg></button>
+    <button class="close" id="close" aria-label="關閉完整日誌"><svg class="i"><use href="#x"/></svg></button>
   </div>
   <div class="filters">
     <label class="query"><svg class="i"><use href="#search-icon"/></svg><input id="search" type="search" placeholder="搜尋處理紀錄" aria-label="搜尋處理紀錄" autocomplete="off" autofocus></label>
@@ -111,5 +116,19 @@ export const layout = `
     <p id="none" class="empty" hidden>查無處理紀錄</p>
   </div>
   <div class="foot"><span id="count" role="status"></span></div>
+</dialog>
+<dialog id="reply-dialog" aria-labelledby="reply-title">
+  <div class="banner">
+    <h2 id="reply-title"><svg class="i"><use href="#reply-icon"/></svg>自動回覆</h2>
+    <button class="close" aria-label="關閉自動回覆"><svg class="i"><use href="#x"/></svg></button>
+  </div>
+  <div class="rule-head"><span>指令</span><span>回覆內容</span><span>操作</span></div>
+  <div id="rule-list"></div>
+  <div class="actions">
+    <button id="rule-add">新增</button>
+    <span id="rule-status" role="status"></span>
+    <button id="rule-cancel">取消</button>
+    <button id="rule-apply" class="primary">套用</button>
+  </div>
 </dialog>
 `

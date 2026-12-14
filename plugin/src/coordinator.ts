@@ -1,17 +1,27 @@
-import type { Connection, Host, Incoming, LogEntry, LogQuery, Membership, Notice, ReplyLine, SendResult, Snapshot } from './contracts.js'
-import { Batches, isRequest } from './unattended/batches.js'
+import type { Connection, Host, Incoming, LogEntry, LogMeta, LogQuery, Membership, Notice, Prefix,
+  ReplyIssue, ReplyLine, ReplyPart, ReplyRule, SendResult, Snapshot } from './contracts.js'
+import { Batches, isRequest, type Batch } from './unattended/batches.js'
+import { ReplyTable, sameRules } from './unattended/replies.js'
 import { Monitor } from './unattended/monitor.js'
 import { Table } from './authenticator/table.js'
 
 type Event = 'stop' | 'connected' | 'online' | 'offline' | 'saved' | 'saveFailed' |
-  'applyFailed' | 'loaded' | 'loadFailed' | 'reloaded' | 'reloadFailed' | 'received' | SendResult
+  'applyFailed' | 'loaded' | 'loadFailed' | 'reloaded' | 'reloadFailed' | 'received' | SendResult |
+  'repliesSaved' | 'repliesSaveFailed' | 'repliesLoadFailed' | 'imageFailed'
 
 export interface Services {
   version: string
   config: { read(): Promise<string[]>; save(ids: string[]): Promise<string[]>; idle(): Promise<void> }
+  replies: {
+    read(): Promise<ReplyRule[]>
+    save(rules: ReplyRule[]): Promise<ReplyIssue[]>
+    idle(): Promise<void>
+    images(): Promise<string[]>
+    render(reply: string): Promise<ReplyPart[]>
+  }
   journal: {
     start(): Promise<void>
-    write(kind: Event, meta?: Pick<LogEntry, 'group'|'count'|'received'>): Promise<void>
+    write(kind: Event, meta?: LogMeta): Promise<void>
     missing: LogEntry[]; query(query: LogQuery): Promise<LogEntry[]>; groups(): Promise<string[]>
   }
   tablePath: string
@@ -24,7 +34,9 @@ const equal = (a: string[], b: string[]) => a.length === b.length && a.every((id
 export class Coordinator {
   private readonly monitor = new Monitor()
   private readonly table: Table
+  private readonly replies = new ReplyTable()
   private readonly batches = new Batches()
+  private preparing?: Batch
   private wake?: NodeJS.Timeout
   private readonly receipts = new Set<NodeJS.Timeout>()
   private unsubscribe?: () => void
@@ -45,7 +57,7 @@ export class Coordinator {
   }
 
   async start() {
-    await Promise.all([this.services.journal.start(), this.verify()])
+    await Promise.all([this.services.journal.start(), this.verify(), this.load('!', true)])
     if (this.closed) return
     this.reconcile(this.saved)
     this.unsubscribe = this.host.subscribe({
@@ -64,7 +76,7 @@ export class Coordinator {
     void this.reload(true)
   }
 
-  private async record(kind: Event, meta?: Pick<LogEntry,'group'|'received'|'count'>) {
+  private async record(kind: Event, meta?: LogMeta) {
     await this.services.journal.write(kind, meta)
     this.logRevision++
     this.publish()
@@ -73,7 +85,7 @@ export class Coordinator {
   private reconcile(next?: string[]) {
     const removed = this.monitor.reconcile(id => this.host.allowed(id), this.saved, next)
     for (const group of removed) this.batches.remove(group)
-    if (this.wake && !this.batches.size) this.cancelQueue()
+    if (removed.length) this.dispatch()
   }
 
   private connection(info: Connection) {
@@ -124,17 +136,18 @@ export class Coordinator {
     const chat = this.monitor.receive(event)
     if (!chat) return
     if (!this.background) this.view?.({ type: 'live', group: event.group, chat, cached: !!event.id, updated: Date.now() })
-    if (!isRequest(event) || !this.table.has(event.text)) return
+    if (!isRequest(event)) return
+    const prefix = event.text[0] as Prefix
+    if (!(prefix === '!' ? this.replies : this.table).has(event.text)) return
     const received = Date.now()
-    void this.record('received', { group: event.group, received })
+    void this.record('received', { group: event.group, prefix, received })
     this.batches.add(event.group, event.text, event.sender, received)
     this.dispatch()
   }
 
-  private cancelQueue() {
-    clearTimeout(this.wake)
-    this.wake = undefined
-    this.batches.clear()
+  private cancelQueue(prefix?: Prefix) {
+    this.batches.clear(prefix)
+    this.dispatch()
   }
 
   private cancelReceipts() {
@@ -142,35 +155,65 @@ export class Coordinator {
     this.receipts.clear()
   }
 
-  // 間隔看單調時鐘，對齊碼看發送當下的系統時間。閒置時沒有輪詢。
+  // 只有隊首能讀圖或送出。取消一批後立刻檢查下一批，沿用原來的間隔。
   private dispatch() {
-    if (this.wake || !this.batches.size) return
-    const now = performance.now()
-    const batch = this.batches.take(now)
-    if (batch) {
-      const { group, count, received } = batch
-      const time = Date.now()
-      const lines: ReplyLine[] = []
-      const poems = this.services.poems
-      for (const { text, people } of batch.lines) {
-        const code = this.table.code(text, time)
-        if (!code) continue
-        const poem = poems[Math.floor(Math.random() * poems.length)]
-        lines.push({ text: code + ' | ' + poem, people })
-      }
-      const meta = { group, received, count: count > 1 ? count : undefined }
-      if (lines.length) this.send(lines, meta)
-      else void this.record('failed', meta)
+    const batch = this.batches.first
+    if (!batch) {
+      clearTimeout(this.wake)
+      this.wake = this.preparing = undefined
+      return
     }
-    if (this.batches.size && !this.wake) {
+    if (this.wake || this.preparing === batch) return
+    const wait = this.batches.wait(performance.now())
+    if (wait) {
       this.wake = setTimeout(() => {
         this.wake = undefined
         this.dispatch()
-      }, this.batches.wait(performance.now()))
+      }, wait)
+      return
     }
+    this.preparing = batch
+    void this.prepare(batch)
   }
 
-  private send(lines: ReplyLine[], meta: { group: string; received: number; count?: number }) {
+  private async prepare(batch: Batch) {
+    const { group, prefix } = batch
+    const time = Date.now()
+    const parts = new Map<string, ReplyPart[]>()
+    for (const text of batch.lines.keys()) {
+      if (prefix === '!') {
+        try {
+          parts.set(text, await this.services.replies.render(this.replies.get(text)!))
+        } catch { /* 圖片無法讀取，略過整條指令及其提及。 */ }
+        // 讀圖期間可能已換號、重載規則或取消追蹤，不能用群號判定是否仍屬同一批。
+        if (this.preparing !== batch) return
+      } else {
+        const code = this.table.code(text, time)
+        if (code) {
+          const poems = this.services.poems
+          parts.set(text, [code + ' | ' + poems[Math.floor(Math.random() * poems.length)]])
+        }
+      }
+    }
+    const lines: ReplyLine[] = []
+    // 部分指令缺圖時，成功與失敗各記自己第一筆的接收時間和請求數。
+    const sent: LogMeta = {}, failed: LogMeta = {}
+    for (const [text, line] of batch.lines) {
+      const content = parts.get(text)
+      const result = content ? sent : failed
+      result.received ??= line.received
+      result.count = (result.count ?? 0) + line.count
+      if (content) lines.push({ parts: content, people: [...line.people] })
+    }
+    const meta = ({ received, count }: LogMeta) => ({ group, received, prefix, count: count === 1 ? undefined : count })
+    this.preparing = undefined
+    this.batches.finish(batch, lines.length ? performance.now() : undefined)
+    if (failed.count) void this.record(prefix === '!' ? 'imageFailed' : 'failed', meta(failed))
+    if (lines.length) this.send(lines, meta(sent))
+    this.dispatch()
+  }
+
+  private send(lines: ReplyLine[], meta: LogMeta & { group: string }) {
     // 每筆送出只接受一次結果，換號、停用或已逾時均忽略晚到的回執。
     const finish = (result: SendResult) => {
       if (!this.receipts.delete(timer)) return
@@ -244,16 +287,63 @@ export class Coordinator {
   reload(initial = false): Promise<void> {
     if (this.closed) return Promise.resolve()
     if (this.loadingTable) return this.loadingTable
-    this.cancelQueue()
-    const task = this.table.load(() => this.services.readTable())
-    this.loadingTable = task.then(async () => {
+    this.loadingTable = this.load('-', initial).finally(() => { this.loadingTable = undefined })
+    this.publish()
+    return this.loadingTable
+  }
+
+  replyRules() { return this.replies.list() }
+
+  async applyReplies(rules: ReplyRule[]): Promise<ReplyIssue[]> {
+    const state = this.replies
+    if (this.closed || state.pending || state.error) throw Error()
+    if (sameRules(state.list(), rules)) return []
+    state.pending = true
+    this.publish()
+    try {
+      const issues = await this.services.replies.save(rules)
+      if (issues.length || this.closed) return issues
+      await this.load('!', false)
+      if (state.error) throw Error()
+      return []
+    } catch (error) {
+      if (!this.closed && !state.error) {
+        const reason = (error as Error).message
+        if (reason.startsWith('自動回覆檔')) {
+          state.error = reason
+          state.clear()
+          this.cancelQueue('!')
+        }
+        await this.record('repliesSaveFailed')
+      }
+      throw error
+    } finally {
+      state.pending = false
+      this.publish()
+    }
+  }
+
+  private async load(prefix: Prefix, initial: boolean) {
+    this.cancelQueue(prefix)
+    if (prefix === '-') {
+      await this.table.load(() => this.services.readTable())
       if (this.closed) return
       if (this.table.state.status === 'ready') {
         await this.record(initial ? 'loaded' : 'reloaded', { count: this.table.state.last?.count })
       } else await this.record(initial ? 'loadFailed' : 'reloadFailed')
-    }).finally(() => { this.loadingTable = undefined })
-    this.publish()
-    return this.loadingTable
+      return
+    }
+    this.replies.clear()
+    try {
+      const rules = await this.services.replies.read()
+      if (this.closed) return
+      this.replies.replace(rules)
+      if (!initial) await this.record('repliesSaved')
+    } catch (error) {
+      if (this.closed) return
+      this.replies.error = (error as Error).message
+      await this.record('repliesLoadFailed')
+    }
   }
 
   snapshot(): Snapshot {
@@ -262,7 +352,7 @@ export class Coordinator {
       version: this.services.version, updated: Date.now(), qq: m.qq, loading: m.loading,
       groups: m.rows(this.saved), saved: this.saved, active: m.active, watching: m.watching,
       configError: this.configError, pending: this.pending, failed: this.failed,
-      chats: m.chats(), table: this.table.state, logError: !!unsaved.length,
+      chats: m.chats(), table: this.table.state, replies: this.replies.state, logError: !!unsaved.length,
       unsaved, logRevision: this.logRevision
     }
   }
@@ -281,7 +371,8 @@ export class Coordinator {
     this.detach(true)
     this.monitor.dispose()
     this.table.dispose()
-    await this.services.config.idle()
+    this.replies.clear()
+    await Promise.all([this.services.config.idle(), this.services.replies.idle()])
     await this.services.journal.write('stop')
   }
 }
