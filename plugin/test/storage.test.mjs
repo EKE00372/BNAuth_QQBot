@@ -199,9 +199,35 @@ test('跨檔篩選從全部紀錄取最近十筆，完整日誌可搜尋、按�
   assert.equal((await log.query({ ...all, search: '已收到', to: earlier[0].time })).length, 12)
   assert.equal((await log.query({ ...all, search: '外掛', from: earlier[0].time + 1 })).length, 10)
   assert.deepEqual(await log.query({ search: '查不到' }), [])
-  const last = (await history(root))[0]
-  await fs.writeFile(logPath(root, last), '{broken')
+  t.mock.method(fs, 'open', async () => { throw new Error('access denied') })
   await assert.rejects(log.query(), /日誌讀取失敗/)
+})
+
+test('日誌寫到半行後換行續寫，保留原檔及其他紀錄，殘缺的 UTF-8 和 JSON 只跳過該行', async t => {
+  const root = await sandbox(t)
+  const log = new Journal(root)
+  await log.start()
+  await log.write('received', { group: a })
+  const path = logPath(root, (await history(root))[0])
+  const append = fs.appendFile
+  const partial = t.mock.method(fs, 'appendFile', async (file, text) => {
+    const bytes = Buffer.from(text)
+    await append(file, bytes.subarray(0, bytes.indexOf('接收') + 1))
+    throw new Error('disk full')
+  })
+  await log.write('received', { group: c })
+  assert.equal(log.missing.length, 1)
+  partial.mock.restore()
+  const before = await fs.readFile(path)
+  await log.write('received', { group: b })
+  const after = await fs.readFile(path)
+  assert.deepEqual(after.subarray(0, before.length), before)
+  assert.equal(after[before.length], 10)
+  assert.deepEqual(log.missing, [])
+  await fs.appendFile(path, '{"time":')
+  assert.deepEqual((await log.query()).map(row => row.stage), ['接收', '寫入', '接收', '啟動'])
+  assert.deepEqual((await log.query({ ...all, search: '接收' })).map(row => row.group), [b, a])
+  assert.deepEqual(await log.groups(), [a, b])
 })
 
 test('寫入失敗時保留最近 10 筆，跨重載不遺失。恢復後只補記缺漏及當前事件', async t => {

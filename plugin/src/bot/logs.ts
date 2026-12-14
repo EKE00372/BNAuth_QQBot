@@ -109,10 +109,15 @@ async function* rows(dir: string, query?: LogQuery): AsyncGenerator<LogEntry> {
         const boundary = offset === 0 ? 0 : block.indexOf(10) + 1
         if (offset && !boundary) { tail = block; continue }
         tail = block.subarray(0, boundary)
-        const lines = decoder.decode(block.subarray(boundary)).split('\n')
-        for (let i = lines.length - 1; i >= 0; --i) {
-          if (!lines[i]) continue
-          const row: LogEntry = JSON.parse(lines[i])
+        // 先按換行分隔位元組，半個中文字也只影響該行。
+        for (let end = block.length; end > boundary;) {
+          const start = block.lastIndexOf(10, end - 1) + 1
+          const line = block.subarray(start, end)
+          end = start - 1
+          if (!line.length) continue
+          let row: LogEntry
+          try { row = JSON.parse(decoder.decode(line)) } catch { continue }
+          if (!Number.isSafeInteger(row?.time) || typeof row.result !== 'string') continue
           if (query && !matches(row, query, needle)) continue
           yield row
           if (query && !query.full && ++count === 10) break chunks
@@ -171,7 +176,8 @@ export class Journal {
       const text = batch.map(item => JSON.stringify(item) + '\n').join('')
       try {
         if (!state.file) state.file = await begin(this.dir, text)
-        else await fs.appendFile(state.file, text)
+        // 上次可能只寫了半行。恢復時從新行續寫，不讀回或改寫原檔。
+        else await fs.appendFile(state.file, state.missing.length ? '\n' + text : text)
         state.missing = []
         if (row.group) state.groups?.add(row.group)
       } catch {
