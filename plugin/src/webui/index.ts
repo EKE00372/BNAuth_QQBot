@@ -15,6 +15,7 @@ function connect(ctx: WebUIContext): Dashboard {
   let done = false, generation = 0, revision = -1
   let stream: AbortController | undefined
   let retry: number | undefined
+  let hidden = document.hidden
 
   function dispatch(packet: Packet) {
     if (done || packet.revision <= revision) return
@@ -28,7 +29,10 @@ function connect(ctx: WebUIContext): Dashboard {
     revision = -1
     const controller = stream = new AbortController()
     try {
-      const response = await ctx.fetch(path + 'watch', { method: 'POST', headers, signal: controller.signal })
+      const response = await ctx.fetch(path + 'watch', {
+        method: 'POST', signal: controller.signal,
+        headers: { ...headers, 'x-qqbot-watch': String(local), 'x-qqbot-hidden': hidden ? '1' : '0' }
+      })
       if (done || local !== generation) return
       if (response.status === 409) {
         done = true
@@ -44,12 +48,13 @@ function connect(ctx: WebUIContext): Dashboard {
         buffer += value
         const lines = buffer.split('\n')
         buffer = lines.pop()!
-        for (const line of lines) if (line) dispatch(JSON.parse(line))
+        for (const line of lines) if (line && !hidden) dispatch(JSON.parse(line))
       }
     } catch { /* 連線恢復後從後端取得最新狀態。 */ }
-    if (done || local !== generation) return
+    if (done || local !== generation || hidden) return
     ++generation
     controller.abort()
+    stream = undefined
     emit({ type:'disconnected' })
     retry = window.setTimeout(watch, 1500)
   }
@@ -71,8 +76,28 @@ function connect(ctx: WebUIContext): Dashboard {
   async function action(route: string, input?: string[]) {
     dispatch(await call<Packet>(route, input))
   }
+  function suspend() {
+    if (done || hidden) return
+    hidden = true
+    if (!stream) return
+    void ctx.fetch(path + 'suspend', {
+      method: 'POST', keepalive: true, headers: { ...headers, 'x-qqbot-watch': String(generation) }
+    }).catch(() => {})
+  }
+  function visibility() {
+    if (document.hidden) return suspend()
+    if (done || !hidden) return
+    hidden = false
+    clearTimeout(retry)
+    const prior = stream
+    void watch()
+    prior?.abort()
+  }
   function close() {
     window.removeEventListener('pagehide', close)
+    document.removeEventListener('visibilitychange', visibility)
+    document.removeEventListener('freeze', suspend)
+    document.removeEventListener('resume', visibility)
     clearTimeout(retry)
     if (done) return
     done = true
@@ -83,6 +108,9 @@ function connect(ctx: WebUIContext): Dashboard {
     subscribe(listener) {
       emit = listener
       window.addEventListener('pagehide', close)
+      document.addEventListener('visibilitychange', visibility)
+      document.addEventListener('freeze', suspend)
+      document.addEventListener('resume', visibility)
       void watch()
       return close
     },

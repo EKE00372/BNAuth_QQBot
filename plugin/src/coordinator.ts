@@ -30,6 +30,7 @@ export class Coordinator {
   private unsubscribe?: () => void
   private request?: AbortController
   private view?: (event: Notice) => void
+  private background = false
   private generation = 0
   private saved: string[] = []
   private failed?: string[]
@@ -113,11 +114,12 @@ export class Coordinator {
   private message(event: Incoming) {
     if (this.closed) return
     const candidate = isRequest(event)
-    if (!this.view && !candidate) return
-    const result = this.monitor.receive(event, !!this.view)
+    const watching = !!this.view || this.background
+    if (!watching && !candidate) return
+    const result = this.monitor.receive(event, watching)
     if (!result) return
-    if (result !== true) this.view?.({ type: 'live', group: event.group, chat: result })
-    else this.publish()
+    if (result === true) this.publish()
+    else if (!this.background) this.view?.({ type: 'live', group: event.group, chat: result })
     if (!candidate || !this.table.has(event.text)) return
     const received = Date.now()
     void this.record('received', { group: event.group, received })
@@ -186,9 +188,15 @@ export class Coordinator {
     }
   }
 
-  async open(deliver: (event: Notice) => void, current = () => true) {
+  // Desktop 可能在凍結頁面時中斷串流。隱藏期間只更新每群暫存，還原後再送最新狀態。
+  suspend() { this.background = true }
+  get suspended() { return this.background }
+
+  async open(deliver: (event: Notice) => void, current = () => true, hidden = false) {
     const opening = ++this.generation
-    await this.verify()
+    const restoring = this.background
+    this.background = hidden
+    if (!restoring) await this.verify()
     if (this.closed || this.generation !== opening || !current()) return
     if (!this.pending && !equal(this.saved, this.monitor.active)) this.failed = this.saved
     this.view = deliver
@@ -198,7 +206,10 @@ export class Coordinator {
   detach(release: boolean) {
     this.generation++
     this.view = undefined
-    if (release) this.monitor.clearChats()
+    if (release) {
+      this.background = false
+      this.monitor.clearChats()
+    }
   }
 
   async apply(ids: string[]) {
@@ -254,7 +265,7 @@ export class Coordinator {
   }
 
   private publish() {
-    if (!this.closed) this.view?.({ type: 'state', state: this.snapshot() })
+    if (!this.closed && !this.background) this.view?.({ type: 'state', state: this.snapshot() })
   }
 
   async stop() {

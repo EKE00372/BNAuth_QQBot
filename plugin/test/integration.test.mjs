@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate as settled } from 'node:timers/promises'
 import { Coordinator } from '../lib/coordinator.js'
+import { Page, prefix } from '../lib/bot/page.js'
 import { table, rows } from './fixtures/tables.mjs'
 
 const a = '99999', b = '100000', c = '200000'
@@ -135,6 +136,40 @@ test('訊息判重區分群號與帳號，保留 20 條，缺 ID 或空 ID 只�
   ctx.message(a, '23')
   ctx.message(a, '22', { account: '2', text: '新帳號' })
   assert.deepEqual(ctx.state().chats[a].map(r => r.text), ['新帳號'])
+})
+
+test('收至系統匣後即使監看串流中斷，還原時兩群仍有最新 20 條，關頁後清空', async t => {
+  const ctx = await scenario(t)
+  await ctx.connect()
+  const page = new Page(ctx.app, ctx.services)
+  t.after(() => page.dispose())
+  const send = (route, watch, id = 'a') => page.fetch(new Request('http://localhost' + prefix + '/' + route, {
+    method: 'POST', headers: { 'x-qqbot-page': id.repeat(32), 'x-qqbot-watch': String(watch) },
+  }))
+  const read = async reader => JSON.parse(new TextDecoder().decode((await reader.read()).value)).notice.state
+  const first = (await send('watch', 1)).body.getReader()
+  await read(first)
+  const incoming = i => ctx.message(i % 2 ? a : b, String(i), { time:i })
+  for (let i = 1; i <= 81; i++) incoming(i)
+  assert.equal((await send('suspend', 1, 'b')).status, 409)
+  await send('suspend', 1)
+  await first.cancel()
+  assert.equal((await send('watch', 1, 'b')).status, 409)
+  for (let i = 82; i <= 180; i++) incoming(i)
+  const second = (await send('watch', 2)).body.getReader()
+  const { chats } = await read(second)
+  for (const [group, start] of [[a, 141], [b, 142]]) {
+    assert.deepEqual(chats[group].map(m => m.time), Array.from({ length: 20 }, (_, i) => start + 2 * i))
+  }
+  await send('suspend', 1) // 晚到的舊通知不能暫停還原後的頁面
+  incoming(181)
+  assert.equal((await read(second)).chats[a].at(-1).time, 181)
+  await send('suspend', 2)
+  await send('close', 2)
+  incoming(182)
+  const third = (await send('watch', 1, 'b')).body.getReader()
+  const reopened = (await read(third)).chats
+  assert.deepEqual(reopened, {})
 })
 
 test('QQ 重連保留原訊息。後台斷線時保留既有暫存，關頁後清空', async t => {

@@ -10,6 +10,7 @@ const encoder = new TextEncoder()
 // 單一串流代表目前頁面。短暫斷線只解除訂閱，保留所有權及既有暫存。
 export class Page {
   private owner?: string
+  private watchId: string | null = null
   private stream?: ReadableStreamDefaultController<Uint8Array>
   private disconnectedAt = 0
   private ping?: NodeJS.Timeout
@@ -31,11 +32,12 @@ export class Page {
   private watch(id: string, request: Request) {
     if (this.owner && this.owner !== id) {
       // 異常退出時留 15 秒供原頁重連。若沒有新頁接手，原頁稍後重連仍能取回暫存。
-      if (this.stream || performance.now() - this.disconnectedAt < 15_000) return refuse()
+      if (this.app.suspended || this.stream || performance.now() - this.disconnectedAt < 15_000) return refuse()
       this.disconnect(true)
     }
     if (this.stream) this.disconnect(false)
     this.owner = id
+    this.watchId = request.headers.get('x-qqbot-watch')
     let channel: ReadableStreamDefaultController<Uint8Array>
     let pending: string | undefined
     const end = () => { if (this.stream === channel) this.disconnect(false) }
@@ -61,7 +63,7 @@ export class Page {
     }
     const deliver = (notice: Notice) => send(JSON.stringify({ revision: ++this.revision, notice }), notice.type === 'state')
     this.ping = setInterval(() => send(''), 15000)
-    void this.app.open(deliver, () => this.stream === channel).catch(end)
+    void this.app.open(deliver, () => this.stream === channel, request.headers.get('x-qqbot-hidden') === '1').catch(end)
     return new Response(data, { headers: {
       'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform',
       'X-Accel-Buffering': 'no'
@@ -76,6 +78,11 @@ export class Page {
     if (path === prefix + '/watch') return this.watch(id, request)
     if (id !== this.owner) return refuse()
     if (path === prefix + '/close') { this.disconnect(true); return reply() }
+    // 凍結通知可能在串流中斷後才到，還原重連後則忽略上一條串流的通知。
+    if (path === prefix + '/suspend') {
+      if (this.watchId && request.headers.get('x-qqbot-watch') === this.watchId) this.app.suspend()
+      return reply()
+    }
     const channel = this.stream
     if (!channel) return refuse()
     let input: unknown
