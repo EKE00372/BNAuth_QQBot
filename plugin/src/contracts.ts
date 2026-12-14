@@ -10,11 +10,12 @@ export interface Incoming {
 export interface ReplyLine { text: string; people: string[] }
 export type SendResult = 'accepted' | 'failed' | 'unknown'
 export interface Connection { account: string; online: boolean }
+export interface Membership { group: string; joined: boolean }
 export interface Receiver {
   connection(value: Connection): void
   watches(group: string): boolean
   message(value: Incoming): void
-  refresh(): void
+  refresh(change?: Membership): void
   scope(): void
 }
 export interface Host {

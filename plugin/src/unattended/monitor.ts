@@ -33,6 +33,8 @@ export class Monitor {
     this.loading = 'idle'
   }
 
+  membership(group: string) { return this.loading === 'idle' ? this.joined?.has(group) : undefined }
+
   // 先計算完整的新清單。若宿主範圍查詢失敗，舊清單與暫存維持原狀。
   reconcile(allowed: (id: string) => boolean, saved: string[], active = this.active) {
     const ids = new Set([...(this.joined?.keys() ?? []), ...active, ...saved])

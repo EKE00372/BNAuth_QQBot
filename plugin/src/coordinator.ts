@@ -1,4 +1,4 @@
-import type { Connection, Host, Incoming, LogEntry, LogQuery, Notice, ReplyLine, SendResult, Snapshot } from './contracts.js'
+import type { Connection, Host, Incoming, LogEntry, LogQuery, Membership, Notice, ReplyLine, SendResult, Snapshot } from './contracts.js'
 import { Batches, isRequest } from './unattended/batches.js'
 import { Monitor } from './unattended/monitor.js'
 import { Table } from './authenticator/table.js'
@@ -28,7 +28,7 @@ export class Coordinator {
   private wake?: NodeJS.Timeout
   private readonly receipts = new Set<NodeJS.Timeout>()
   private unsubscribe?: () => void
-  private request?: AbortController
+  private request?: { controller: AbortController; change?: Membership }
   private view?: (event: Notice) => void
   private background = false
   private generation = 0
@@ -51,7 +51,7 @@ export class Coordinator {
     this.unsubscribe = this.host.subscribe({
       connection: info => this.connection(info),
       watches: group => this.monitor.watches(group),
-      refresh: () => { void this.refresh() },
+      refresh: change => { void this.refresh(change) },
       scope: () => {
         if (this.closed) return
         // 受限時宿主也可能略過入退群通知。解除後核對目前帳號的群列表。
@@ -82,7 +82,7 @@ export class Coordinator {
     const switched = this.monitor.account !== info.account
     if (!info.online || switched) this.cancelQueue()
     if (switched) this.cancelReceipts()
-    this.request?.abort()
+    this.request?.controller.abort()
     this.monitor.connection(info)
     this.reconcile()
     if (info.online) {
@@ -94,10 +94,15 @@ export class Coordinator {
     }
   }
 
-  async refresh() {
+  async refresh(change?: Membership) {
     if (this.closed || !this.monitor.online) return
-    this.request?.abort()
-    const current = this.request = new AbortController()
+    // NTQQ 可就同一次入群分別通知群組和成員變更。不同群、反向事件及失敗重試仍要查。
+    const pending = this.request?.change
+    if (change && (this.monitor.membership(change.group) === change.joined ||
+      (pending?.group === change.group && pending.joined === change.joined))) return
+    this.request?.controller.abort()
+    const current = new AbortController()
+    this.request = { controller: current, change }
     this.monitor.loading = 'loading'
     this.publish()
     try {
@@ -109,6 +114,7 @@ export class Coordinator {
       if (current.signal.aborted) return
       this.monitor.loading = 'error'
     }
+    this.request = undefined
     this.publish()
   }
 
@@ -272,7 +278,7 @@ export class Coordinator {
     this.closed = true
     this.cancelQueue()
     this.cancelReceipts()
-    this.request?.abort()
+    this.request?.controller.abort()
     this.unsubscribe?.()
     this.detach(true)
     this.monitor.dispose()

@@ -88,9 +88,13 @@ export function createHost(ctx: Context): Host {
             break
           }
           case 'guild-member-added': case 'guild-member-removed':
-            if (session.userId === account) receiver.refresh()
+          case 'guild-added': case 'guild-removed': {
+            if (session.type.startsWith('guild-member-') && session.userId !== account) break
+            const group = session.guildId ?? session.channelId
+            receiver.refresh(group ? { group, joined: session.type.endsWith('-added') } : undefined)
             break
-          case 'guild-added': case 'guild-removed': case 'guild-updated':
+          }
+          case 'guild-updated':
             receiver.refresh()
         }
       })

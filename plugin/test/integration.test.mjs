@@ -388,6 +388,34 @@ test('選群保存失敗可重試。保存後套用失敗沿用原清單，重�
   assert.equal(writes,2)
 })
 
+test('同次入群只查一次列表，退群、重新入群和失敗後重試仍重新查詢', async t => {
+  const ctx = await scenario(t)
+  ctx.host.groups = async () => [{ id: b }]
+  await ctx.show()
+  const pending = Promise.withResolvers()
+  ctx.host.groups = t.mock.fn(() => pending.promise)
+  const change = joined => ctx.receiver().refresh({ group: a, joined })
+  change(true)
+  change(true)
+  pending.resolve(sample)
+  await settled()
+  change(true)
+  assert.equal(ctx.host.groups.mock.callCount(), 1)
+  assert.deepEqual(ctx.state().watching, [a, b])
+  change(false)
+  change(true)
+  await settled()
+  assert.equal(ctx.host.groups.mock.callCount(), 3)
+  ctx.host.groups = async () => { throw Error('離線') }
+  change(false)
+  await settled()
+  assert.equal(ctx.state().loading, 'error')
+  ctx.host.groups = async () => [{ id: b }]
+  change(false)
+  await settled()
+  assert.deepEqual(ctx.state().watching, [b])
+})
+
 test('解除宿主限制時重新核對入退群，失去的群組不再監看', async t => {
   const ctx = await scenario(t)
   await ctx.show()

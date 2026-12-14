@@ -173,10 +173,16 @@ test('SDK 上下線、換號及入退群事件只處理當前帳號，重載後�
     { account: '10001', online: false }, { account: '10001', online: true },
     { account: '10003', online: true },
   ])
-  await second.emit('guild-member-removed', { user: { id: '10001' } })
-  await second.emit('guild-member-removed', { user: { id: '10003' } })
-  await second.emit('guild-added')
-  assert.equal(receiver.refresh.mock.callCount(), 2)
+  const guild = { id: '99999' }
+  await second.emit('guild-member-removed', { guild, user: { id: '10001' } })
+  await second.emit('guild-member-removed', { guild, user: { id: '10003' } })
+  await second.emit('guild-added', { guild })
+  await second.emit('guild-member-added', { guild, user: { id: '10003' } })
+  await second.emit('guild-updated', { guild })
+  assert.deepEqual(receiver.refresh.mock.calls.map(call => call.arguments[0]), [
+    { group: guild.id, joined: false }, { group: guild.id, joined: true },
+    { group: guild.id, joined: true }, undefined,
+  ])
   assert.equal(messages.length, 1)
   close()
 })
