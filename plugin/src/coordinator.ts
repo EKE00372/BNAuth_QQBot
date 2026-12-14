@@ -114,7 +114,7 @@ export class Coordinator {
   private message(event: Incoming) {
     if (this.closed) return
     if (!event.id && (!this.view || this.background)) return
-    const result = this.monitor.receive(event, true)
+    const result = this.monitor.receive(event)
     if (!result) return
     if (result !== true) {
       this.view?.({ type: 'live', group: event.group, chat: result })

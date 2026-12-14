@@ -125,8 +125,10 @@ test('訊息判重區分群號與帳號，保留 20 條，缺 ID 或空 ID 只�
   ctx.message(a, '')
   assert.deepEqual(ctx.state().chats, chats)
   assert.equal(ctx.notices.filter(n => n.type === 'live').length, 3)
-  ctx.message(a, '2')
+  ctx.message(a, '2') // 最近 20 條中最舊的一條。空 ID 及重送都不推進判重範圍。
   assert.deepEqual(ctx.state().chats, chats)
+  for (const i of [1, 2]) ctx.message(a, String(i), { time: i, text: '甲🌙[圖片][檔案][語音]乙' })
+  assert.deepEqual(ctx.state().chats[a].map(row => row.time), [...chats[a].slice(2).map(row => row.time), 1, 2])
   ctx.message(b, '2')
   assert.deepEqual(ctx.state().chats[b], chats[b])
   ctx.message(a, '22', { self: true, text: '自己' })
@@ -138,7 +140,7 @@ test('訊息判重區分群號與帳號，保留 20 條，缺 ID 或空 ID 只�
   assert.deepEqual(ctx.state().chats[a].map(r => r.text), ['新帳號'])
 })
 
-test('首次開頁前及關頁後照常收訊。重開顯示每群最近 20 條', async t => {
+test('首次開頁前及關頁後照常收訊。重開顯示每群最近 20 條，判重範圍跟著暫存移動', async t => {
   const ctx = await scenario(t)
   await ctx.connect()
   const incoming = i => ctx.message(a, String(i), { time: i, text: '普通訊息 ' + i })
@@ -156,12 +158,14 @@ test('首次開頁前及關頁後照常收訊。重開顯示每群最近 20 條'
   incoming(1) // 重送不刷新最舊一筆的位置
   assert.deepEqual(ctx.state().chats[a].map(row => row.time), Array.from({ length: 20 }, (_, i) => i + 1))
   incoming(21)
+  incoming(1) // 已被第 21 筆擠出，可以再次接收
   ctx.message(b, '1')
   await ctx.app.open(ctx.deliver)
   const reopened = ctx.notices.at(-1).state.chats
-  assert.deepEqual(reopened[a].map(row => row.time), Array.from({ length: 20 }, (_, i) => i + 2))
+  assert.deepEqual(reopened[a].map(row => row.time), [...Array.from({ length: 19 }, (_, i) => i + 3), 1])
   assert.deepEqual(reopened[b], first[b])
   for (let i = 3; i <= 21; i++) incoming(i)
+  incoming(1)
   assert.deepEqual(ctx.state().chats, reopened)
 })
 

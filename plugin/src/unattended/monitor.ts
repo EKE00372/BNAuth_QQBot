@@ -5,8 +5,8 @@ import { compareIds } from '../contracts.js'
 export class Monitor {
   private joined?: Map<string, Group>
   private blocked = new Set<string>()
-  private histories = new Map<string, Chat[]>()
-  private seen = new Map<string, Set<string>>()
+  // 以訊息 ID 為鍵，依收訊順序保留每群最近 20 則。移除訊息時一併解除判重。
+  private histories = new Map<string, Map<string, Chat>>()
   private seq = 0
   private current: Connection = { account: '', online: false }
   private connected = false
@@ -20,8 +20,7 @@ export class Monitor {
   connection(value: Connection) {
     if (value.account !== this.account) {
       this.joined = undefined
-      this.seen.clear()
-      this.clearChats()
+      this.histories.clear()
       this.connected = false
     }
     this.current = value
@@ -40,10 +39,7 @@ export class Monitor {
     const blocked = new Set([...ids].filter(id => !allowed(id)))
     const watching = active.filter(id => !blocked.has(id) && this.joined?.has(id))
     const removed = this.watching.filter(id => !watching.includes(id))
-    for (const id of removed) {
-      this.histories.delete(id)
-      this.seen.delete(id)
-    }
+    for (const id of removed) this.histories.delete(id)
     const lifted = [...this.blocked].some(id => ids.has(id) && !blocked.has(id))
     this.blocked = blocked
     this.watching = watching
@@ -59,36 +55,27 @@ export class Monitor {
     }))
   }
 
-  receive(event: Incoming, visible: boolean): Chat | true | undefined {
+  receive(event: Incoming): Chat | true | undefined {
     const { id, group, account, time, text, nickname } = event
     if (!text || !this.online || account !== this.account || !this.watching.includes(group)) return
-    if (id) {
-      const ids = this.seen.get(group) ?? new Set<string>()
-      if (ids.has(id)) return
-      ids.add(id)
-      this.seen.set(group, ids)
+    if (!id) return { time, nickname, text, seq: ++this.seq }
+    let rows = this.histories.get(group)
+    if (!rows) {
+      rows = new Map()
+      this.histories.set(group, rows)
     }
-    if (!visible) return true
-    const chat = { time, nickname, text, seq: ++this.seq }
-    if (!id) return chat
-    const rows = this.histories.get(group) ?? []
-    rows.push(chat)
-    if (rows.length > 20) rows.shift()
-    this.histories.set(group, rows)
+    if (rows.has(id)) return
+    rows.set(id, { time, nickname, text, seq: ++this.seq })
+    if (rows.size > 20) rows.delete(rows.keys().next().value!)
     return true
   }
 
   chats() {
-    return Object.fromEntries(Array.from(this.histories, ([key, rows]) => [key, rows.slice()]))
-  }
-
-  clearChats() {
-    this.histories.clear()
+    return Object.fromEntries(Array.from(this.histories, ([key, rows]) => [key, Array.from(rows.values())] as const))
   }
 
   dispose() {
-    this.clearChats()
-    this.seen.clear()
+    this.histories.clear()
     this.joined = undefined
     this.watching = []
   }
