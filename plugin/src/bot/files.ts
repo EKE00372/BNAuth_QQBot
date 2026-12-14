@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { join } from 'node:path'
+import { compareIds } from '../contracts.js'
 
 export async function readUtf8(path: string): Promise<string> {
   return new TextDecoder('utf-8', { fatal: true }).decode(await fs.readFile(path))
@@ -17,12 +18,11 @@ export async function readPoems(root: string): Promise<string[]> {
   return ['肚子空空，不會唸詩']
 }
 
-const numeric = new Intl.Collator('en', { numeric: true })
 export function groupIds(value: unknown): string[] {
   if (!Array.isArray(value) || !value.every(id => typeof id === 'string' && /^\d+$/.test(id))) {
     throw new Error('群號須為純數字字串。')
   }
-  return [...new Set<string>(value)].sort(numeric.compare)
+  return [...new Set<string>(value)].sort(compareIds)
 }
 
 // 每個資料目錄只會有一套啟用中的外掛。重連核對與套用須等前次讀寫完成。

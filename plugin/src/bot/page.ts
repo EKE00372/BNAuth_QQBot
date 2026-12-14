@@ -11,7 +11,7 @@ const encoder = new TextEncoder()
 export class Page {
   private owner?: string
   private stream?: ReadableStreamDefaultController<Uint8Array>
-  private expire?: NodeJS.Timeout
+  private disconnectedAt = 0
   private ping?: NodeJS.Timeout
   private closed = false
   private revision = 0
@@ -19,33 +19,47 @@ export class Page {
   constructor(private readonly app: Coordinator, private readonly services: Services) {}
 
   private disconnect(release: boolean) {
-    clearTimeout(this.expire)
     clearInterval(this.ping)
     const channel = this.stream
     this.stream = undefined
     try { channel?.close() } catch { /* 已由瀏覽器關閉。 */ }
     this.app.detach(release)
     if (release) this.owner = undefined
-    else this.expire = setTimeout(() => this.disconnect(true), 15_000)
+    else this.disconnectedAt = performance.now()
   }
 
   private watch(id: string, request: Request) {
-    if (this.owner && this.owner !== id) return refuse()
+    if (this.owner && this.owner !== id) {
+      // 異常退出時留 15 秒供原頁重連。若沒有新頁接手，原頁稍後重連仍能取回暫存。
+      if (this.stream || performance.now() - this.disconnectedAt < 15_000) return refuse()
+      this.disconnect(true)
+    }
     if (this.stream) this.disconnect(false)
-    clearTimeout(this.expire)
     this.owner = id
     let channel: ReadableStreamDefaultController<Uint8Array>
+    let pending: string | undefined
     const end = () => { if (this.stream === channel) this.disconnect(false) }
     const data = new ReadableStream<Uint8Array>({
       start: controller => { channel = this.stream = controller },
+      pull(controller) {
+        if (pending !== undefined) {
+          controller.enqueue(encoder.encode(pending + '\n'))
+          pending = undefined
+        }
+      },
       cancel: end
     })
     request.signal.addEventListener('abort', end, { once: true })
-    const send = (message: string) => {
+    const send = (message: string, replace = false) => {
       if (this.stream !== channel) return
+      if (!channel.desiredSize) {
+        // 頁面暫停讀取時只保留一次更新，不累積整頁快照。
+        if (replace) pending = message
+        return
+      }
       try { channel.enqueue(encoder.encode(message + '\n')) } catch { end() }
     }
-    const deliver = (notice: Notice) => send(JSON.stringify({ revision: ++this.revision, notice }))
+    const deliver = (notice: Notice) => send(JSON.stringify({ revision: ++this.revision, notice }), notice.type === 'state')
     this.ping = setInterval(() => send(''), 15000)
     void this.app.open(deliver, () => this.stream === channel).catch(end)
     return new Response(data, { headers: {

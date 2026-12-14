@@ -39,8 +39,7 @@ export function clock(at: number, full = false) {
   return date + [d.getHours(), d.getMinutes(), d.getSeconds()].map(pad).join(':')
 }
 
-const collator = new Intl.Collator('en', { numeric: true })
-export const byNumber = collator.compare
+export { compareIds as byNumber } from '../contracts.js'
 
 /** 避免同名群組在選單中無法分辨。 */
 export function options(menu: HTMLSelectElement, ids: string[], names: Map<string, string>, all = false) {

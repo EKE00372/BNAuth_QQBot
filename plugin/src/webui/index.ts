@@ -3,6 +3,8 @@ import type { WebUIContext } from '@luckylillia-dev/plugin-sdk/webui'
 import type { Dashboard, Notice } from '../contracts.js'
 import { mount } from './mount.js'
 
+declare const __VERSION__: string
+
 type Packet = { revision: number; notice: Notice }
 
 function connect(ctx: WebUIContext): Dashboard {
@@ -96,7 +98,7 @@ export default function apply(ctx: WebUIContext) {
   function Home() {
     const ref = useRef<HTMLDivElement>(null)
     useEffect(() => mount(ref.current!, connect(ctx)), [])
-    return createElement('div', { ref, style:{ width: '100%', minWidth: 0 } })
+    return createElement('div', { ref, 'data-qqbot-version': __VERSION__, style:{ width: '100%', minWidth: 0 } })
   }
   ctx.page({ id:'home', title:'BNAuth QQBot', icon:'messages-square', component:Home })
 }

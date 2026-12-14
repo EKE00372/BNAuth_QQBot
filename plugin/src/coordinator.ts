@@ -48,8 +48,9 @@ export class Coordinator {
       refresh: () => { void this.refresh() },
       scope: () => {
         if (this.closed) return
-        this.reconcile()
-        this.publish()
+        // 受限時宿主也可能略過入退群通知。解除後核對目前帳號的群列表。
+        if (this.reconcile() && this.monitor.online) void this.refresh()
+        else this.publish()
       },
       message: event => this.message(event)
     })
@@ -63,7 +64,7 @@ export class Coordinator {
   }
 
   private reconcile(next?: string[]) {
-    this.monitor.reconcile(id => this.host.allowed(id), this.saved, next)
+    return this.monitor.reconcile(id => this.host.allowed(id), this.saved, next)
   }
 
   private connection(info: Connection) {

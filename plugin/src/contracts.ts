@@ -1,3 +1,5 @@
+export const compareIds = new Intl.Collator('en', { numeric: true }).compare
+
 export interface Group { id: string; name?: string; avatar?: string }
 export interface GroupRow extends Group { restricted: boolean; absent: boolean }
 export interface Chat { time: number; nickname: string; text: string; seq: number }

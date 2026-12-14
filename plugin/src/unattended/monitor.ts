@@ -1,6 +1,6 @@
 import type { Chat, Connection, Group, GroupRow, Incoming, Snapshot } from '../contracts.js'
 
-const compare = (a: string, b: string) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0)
+import { compareIds } from '../contracts.js'
 
 export class Monitor {
   private joined?: Map<string, Group>
@@ -45,13 +45,15 @@ export class Monitor {
         this.seen.delete(id)
       }
     }
+    const lifted = [...this.blocked].some(id => ids.has(id) && !blocked.has(id))
     this.blocked = blocked
     this.watching = watching
     this.active = active
+    return lifted
   }
 
   rows(saved: string[]): GroupRow[] {
-    const ids = [...new Set([...(this.joined?.keys() ?? []), ...this.active, ...saved])].sort(compare)
+    const ids = [...new Set([...(this.joined?.keys() ?? []), ...this.active, ...saved])].sort(compareIds)
     return ids.map(id => ({
       ...(this.joined?.get(id) ?? { id }), restricted: this.blocked.has(id),
       absent: !!this.joined && !this.joined.has(id)
@@ -60,14 +62,13 @@ export class Monitor {
 
   receive(event: Incoming, visible: boolean): Chat | true | undefined {
     const { id, group, account, time, text, nickname } = event
-    if (!this.online || account !== this.account || !this.watching.includes(group)) return
+    if (!visible || !text || !this.online || account !== this.account || !this.watching.includes(group)) return
     if (id) {
       const ids = this.seen.get(group) ?? new Set<string>()
       if (ids.has(id)) return
       ids.add(id)
       this.seen.set(group, ids)
     }
-    if (!visible || !text) return id ? true : undefined
     const chat = { time, nickname, text, seq: ++this.seq }
     if (!id) return chat
     const rows = this.histories.get(group) ?? []
@@ -83,6 +84,7 @@ export class Monitor {
 
   clearChats() {
     this.histories.clear()
+    this.seen.clear()
   }
 
   dispose() {

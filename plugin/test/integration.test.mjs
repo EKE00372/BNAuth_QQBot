@@ -154,7 +154,7 @@ test('QQ 重連保留原訊息。後台斷線時保留既有暫存，關頁後�
   assert.deepEqual(ctx.notices.at(-1).state.chats, original)
   ctx.message(a, '3', { time: 789 })
   ctx.message(b, '1')
-  assert.deepEqual(ctx.state().chats[a], original[a])
+  assert.deepEqual(ctx.state().chats[a].map(row => row.time), [123, 789])
   assert.deepEqual(ctx.state().chats[b], original[b])
   ctx.message(b, '4', { time: 800 })
   assert.equal(ctx.state().chats[b].length, 2)
@@ -312,6 +312,19 @@ test('選群保存失敗可重試。保存後套用失敗沿用原清單，重�
   assert.deepEqual(ctx.state().active,[b,c])
   assert.equal(ctx.state().failed,undefined)
   assert.equal(writes,2)
+})
+
+test('解除宿主限制時重新核對入退群，失去的群組不再監看', async t => {
+  const ctx = await scenario(t)
+  await ctx.show()
+  ctx.blocked.add(a)
+  ctx.receiver().scope()
+  ctx.host.groups = async () => [{id:b}]
+  ctx.blocked.clear()
+  ctx.receiver().scope()
+  await settled()
+  assert.deepEqual(ctx.state().watching,[b])
+  assert.equal(ctx.state().groups.find(row=>row.id===a).absent,true)
 })
 
 test('連續開關後台 20 次、重載 10 次，舊後台不再更新，訂閱及事件均不累積', async t => {
