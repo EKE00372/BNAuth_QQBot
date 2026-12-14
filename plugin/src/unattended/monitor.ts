@@ -82,7 +82,6 @@ export class Monitor {
     return Object.fromEntries(Array.from(this.histories, ([key, rows]) => [key, rows.slice()]))
   }
 
-  // 關閉後台只釋放聊天內容，仍須辨認宿主重送的請求。
   clearChats() {
     this.histories.clear()
   }

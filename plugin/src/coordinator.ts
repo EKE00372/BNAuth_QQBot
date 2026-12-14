@@ -113,14 +113,15 @@ export class Coordinator {
 
   private message(event: Incoming) {
     if (this.closed) return
-    const candidate = isRequest(event)
-    const watching = !!this.view || this.background
-    if (!watching && !candidate) return
-    const result = this.monitor.receive(event, watching)
+    if (!event.id && (!this.view || this.background)) return
+    const result = this.monitor.receive(event, true)
     if (!result) return
-    if (result === true) this.publish()
-    else if (!this.background) this.view?.({ type: 'live', group: event.group, chat: result })
-    if (!candidate || !this.table.has(event.text)) return
+    if (result !== true) {
+      this.view?.({ type: 'live', group: event.group, chat: result })
+      return
+    }
+    this.publish()
+    if (!isRequest(event) || !this.table.has(event.text)) return
     const received = Date.now()
     void this.record('received', { group: event.group, received })
     this.batches.add(event.group, event.text, event.sender, received)
@@ -188,7 +189,7 @@ export class Coordinator {
     }
   }
 
-  // Desktop 可能在凍結頁面時中斷串流。隱藏期間只更新每群暫存，還原後再送最新狀態。
+  // 頁面只控制推送。關頁、斷流及隱藏期間後端照常暫存。
   suspend() { this.background = true }
   get suspended() { return this.background }
 
@@ -206,10 +207,7 @@ export class Coordinator {
   detach(release: boolean) {
     this.generation++
     this.view = undefined
-    if (release) {
-      this.background = false
-      this.monitor.clearChats()
-    }
+    if (release) this.background = false
   }
 
   async apply(ids: string[]) {

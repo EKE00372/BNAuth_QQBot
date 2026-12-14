@@ -138,7 +138,34 @@ test('訊息判重區分群號與帳號，保留 20 條，缺 ID 或空 ID 只�
   assert.deepEqual(ctx.state().chats[a].map(r => r.text), ['新帳號'])
 })
 
-test('收至系統匣後即使監看串流中斷，還原時兩群仍有最新 20 條，關頁後清空', async t => {
+test('首次開頁前及關頁後照常收訊。重開顯示每群最近 20 條', async t => {
+  const ctx = await scenario(t)
+  await ctx.connect()
+  const incoming = i => ctx.message(a, String(i), { time: i, text: '普通訊息 ' + i })
+  incoming(1)
+  ctx.message(b, '1', { text: '乙群' })
+  ctx.message(a, undefined)
+  assert.deepEqual(ctx.notices, [])
+  await ctx.app.open(ctx.deliver)
+  const first = ctx.notices.at(-1).state.chats
+  assert.deepEqual(first[a].map(row => row.text), ['普通訊息 1'])
+  assert.deepEqual(first[b].map(row => row.text), ['乙群'])
+  ctx.app.detach(true)
+  for (let i = 2; i <= 20; i++) incoming(i)
+  ctx.message(a, '')
+  incoming(1) // 重送不刷新最舊一筆的位置
+  assert.deepEqual(ctx.state().chats[a].map(row => row.time), Array.from({ length: 20 }, (_, i) => i + 1))
+  incoming(21)
+  ctx.message(b, '1')
+  await ctx.app.open(ctx.deliver)
+  const reopened = ctx.notices.at(-1).state.chats
+  assert.deepEqual(reopened[a].map(row => row.time), Array.from({ length: 20 }, (_, i) => i + 2))
+  assert.deepEqual(reopened[b], first[b])
+  for (let i = 3; i <= 21; i++) incoming(i)
+  assert.deepEqual(ctx.state().chats, reopened)
+})
+
+test('收至系統匣後即使監看串流中斷，還原及離開重開時兩群仍有最新 20 條', async t => {
   const ctx = await scenario(t)
   await ctx.connect()
   const page = new Page(ctx.app, ctx.services)
@@ -169,10 +196,12 @@ test('收至系統匣後即使監看串流中斷，還原時兩群仍有最新 2
   incoming(182)
   const third = (await send('watch', 1, 'b')).body.getReader()
   const reopened = (await read(third)).chats
-  assert.deepEqual(reopened, {})
+  for (const [group, start] of [[a, 143], [b, 144]]) {
+    assert.deepEqual(reopened[group].map(m => m.time), Array.from({ length: 20 }, (_, i) => start + 2 * i))
+  }
 })
 
-test('QQ 重連保留原訊息。後台斷線時保留既有暫存，關頁後清空', async t => {
+test('QQ 重連保留原訊息。後台斷線及關頁時繼續暫存，重連不重複', async t => {
   const ctx = await scenario(t)
   await ctx.show()
   ctx.message(a, '1', { time: 123 })
@@ -192,8 +221,8 @@ test('QQ 重連保留原訊息。後台斷線時保留既有暫存，關頁後�
   assert.equal(ctx.notices.length, previous)
   assert.equal(ctx.state().qq, 'online')
   await ctx.app.open(ctx.deliver)
-  assert.deepEqual(ctx.notices.at(-1).state.chats, original)
-  ctx.message(a, '3', { time: 789 })
+  assert.deepEqual(ctx.notices.at(-1).state.chats[a].map(row => row.time), [123, 789])
+  ctx.message(a, '3')
   ctx.message(b, '1')
   assert.deepEqual(ctx.state().chats[a].map(row => row.time), [123, 789])
   assert.deepEqual(ctx.state().chats[b], original[b])
@@ -202,7 +231,7 @@ test('QQ 重連保留原訊息。後台斷線時保留既有暫存，關頁後�
   ctx.app.detach(true)
   ctx.message(b, '5', { time: 900 })
   await ctx.app.open(ctx.deliver)
-  assert.deepEqual(ctx.notices.at(-1).state.chats, {})
+  assert.deepEqual(ctx.notices.at(-1).state.chats[b].map(row => row.time), [456, 800, 900])
   assert.deepEqual(ctx.log.filter(r => ['offline', 'online'].includes(r.kind)).map(r => r.kind), ['offline', 'online'])
 })
 
@@ -282,7 +311,7 @@ test('換號時中止舊群列表，保存選群及重新載入資料表繼續�
   assert.equal(ctx.log.filter(r => r.kind === 'saved').length, 1)
 })
 
-test('開頁核對設定期間關頁，晚到結果不能重新訂閱', async t => {
+test('開頁核對設定期間關頁，晚到結果不能重新訂閱，後端仍暫存訊息', async t => {
   const ctx = await scenario(t)
   await ctx.connect()
   const read = Promise.withResolvers()
@@ -294,7 +323,7 @@ test('開頁核對設定期間關頁，晚到結果不能重新訂閱', async t 
   ctx.message(a, '1')
   await settled()
   assert.deepEqual(ctx.notices, [])
-  assert.deepEqual(ctx.state().chats, {})
+  assert.deepEqual(ctx.state().chats[a].map(row => row.text), ['訊息'])
 })
 
 test('停用後忽略晚到群列表、訊息與資料表，原訂閱已解除，重啟取得新狀態', async t => {
@@ -371,16 +400,19 @@ test('解除宿主限制時重新核對入退群，失去的群組不再監看',
 test('連續開關後台 20 次、重載 10 次，舊後台不再更新，訂閱及事件均不累積', async t => {
   const ctx = await scenario(t)
   await ctx.connect()
+  const times = []
   for (let i = 0; i < 20; i++) {
     const events = []
     await ctx.app.open(event => events.push(event))
-    assert.deepEqual(events.at(-1).state.chats, {})
+    assert.deepEqual((events.at(-1).state.chats[a] ?? []).map(row => row.time), times.slice(-20))
     ctx.message(a, String(i), { time: 2 * i })
+    times.push(2 * i)
     await settled()
-    assert.deepEqual(events.at(-1).state.chats[a].map(row => row.time), [2 * i])
+    assert.deepEqual(events.at(-1).state.chats[a].map(row => row.time), times.slice(-20))
     const count = events.length
     ctx.app.detach(true)
     ctx.message(a, 'hidden-' + i, { time: 2 * i + 1 })
+    times.push(2 * i + 1)
     await settled()
     assert.equal(events.length, count)
   }
@@ -449,7 +481,7 @@ test('跨核心同群合併、逐行提及、跨群排隊，發送才按當下�
   await ctx.tick(2000)
   assert.deepEqual(ctx.sent.map(v => [v.group,v.at-ctx.sent[0].at]),[[c,0],[a,2000],[b,4000],[a,6000]])
   assert.equal(ctx.log.filter(row=>row.kind==='received').length,7)
-  assert.deepEqual(ctx.state().chats, {})
+  assert.deepEqual(ctx.state().chats[a].map(row => row.text), ['-A', '-A', '-A', '-B', '-A'])
   assert.doesNotMatch(JSON.stringify(ctx.log),/雲起時|07081804|14050471|-A|-B/)
 })
 
