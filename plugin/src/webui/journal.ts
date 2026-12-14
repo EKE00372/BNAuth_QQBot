@@ -45,6 +45,7 @@ export function journal(find: Find, api: Dashboard) {
   let names = new Map<string, string>()
   let revision = 0
   let disposed = false
+  let scheduled: number | undefined
 
   function panel(full: boolean) {
     const root = full ? 'dialog ' : '.activity '
@@ -94,10 +95,7 @@ export function journal(find: Find, api: Dashboard) {
       scroll.scrollTop = reset ? 0 : old
     }
 
-    async function refresh(reset = false) {
-      window.clearTimeout(timer)
-      if (disposed || !online || state.logError || (full && !dialog.open)) return
-      const id = ++request
+    function read() {
       const query: LogQuery = { full }
       if (scope.value) query.group = scope.value
       if (full && search.value.trim()) query.search = search.value.trim()
@@ -106,10 +104,17 @@ export function journal(find: Find, api: Dashboard) {
         query.from = start.getTime()
         query.to = start.setDate(start.getDate() + 1) - 1
       }
+      return api.logs(query)
+    }
+
+    async function refresh(reset = false, shared?: Promise<LogEntry[]>) {
+      window.clearTimeout(timer)
+      if (disposed || !online || state.logError || (full && !dialog.open)) return
+      const id = ++request
       try {
-        const result = await api.logs(query)
+        const result = await (shared ?? read())
         if (disposed || id !== request) return
-        rows = result
+        rows = shared && !full ? result.slice(0, 10) : result
         error = false
       } catch {
         if (disposed || id !== request) return
@@ -128,7 +133,7 @@ export function journal(find: Find, api: Dashboard) {
         ++request
         window.clearTimeout(timer)
         if (state.logError && (!full || dialog.open)) draw(!keep)
-      } else void refresh()
+      }
     }
 
     function cancel() {
@@ -156,11 +161,21 @@ export function journal(find: Find, api: Dashboard) {
       date.classList.remove('filtered')
       void refresh(true)
     }
-    return { scope, date, update, refresh, cancel }
+    return { scope, date, update, read, refresh, cancel }
   }
 
   const recent = panel(false)
   const archive = panel(true)
+  function refreshLogs() {
+    scheduled = undefined
+    // 相同條件只讀一次，兩欄各自處理關閉、切換條件及晚到的結果。
+    const same = dialog.open && !search.value.trim()
+      && archive.scope.value === recent.scope.value && archive.date.value === recent.date.value
+    const shared = same ? archive.read() : undefined
+    void recent.refresh(false, shared)
+    if (dialog.open) void archive.refresh(false, shared)
+  }
+
   all.onclick = () => {
     search.value = ''
     archive.scope.value = recent.scope.value
@@ -184,22 +199,32 @@ export function journal(find: Find, api: Dashboard) {
 
   return {
     update(snapshot: Snapshot, connected: boolean) {
-      const unchanged = online === connected && state?.logRevision === snapshot.logRevision
-        && state.logError === snapshot.logError && !snapshot.logError
+      const sameView = online && connected && !state.logError && !snapshot.logError
         && JSON.stringify(state.groups) === JSON.stringify(snapshot.groups)
+      const changed = state?.logRevision !== snapshot.logRevision
       const keep = state?.logError
       state = snapshot
       online = connected
-      if (unchanged) return
+      if (sameView) {
+        // 合併接收、回覆等相鄰紀錄。連續收訊也不延後已排定的更新。
+        if (changed) scheduled ??= window.setTimeout(refreshLogs, 80)
+        return
+      }
+      window.clearTimeout(scheduled)
+      scheduled = undefined
       ++revision
       names = new Map(state.groups.map(g => [g.id, g.name || g.id]))
       all.disabled = search.disabled = !connected || state.logError
-      if (!all.disabled) void refreshGroups(revision)
       recent.update(keep)
       archive.update(keep)
+      if (!all.disabled) {
+        void refreshGroups(revision)
+        refreshLogs()
+      }
     },
     dispose() {
       disposed = true
+      window.clearTimeout(scheduled)
       dialog.close()
       recent.cancel()
       archive.cancel()

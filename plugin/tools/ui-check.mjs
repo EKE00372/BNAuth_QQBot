@@ -67,8 +67,9 @@ try {
       async reload() {
         window.send({ table: { ...state.table, status: 'error', errors: ['第 3 筆名稱為空。', '修復後請按「重新載入」。'] } })
       },
-      async logGroups() { return ['99999', '100000'] },
+      async logGroups() { ++window.groupReads; return ['99999', '100000'] },
       async logs(query) {
+        window.logReads.push(query)
         if (window.readFailure) throw new Error()
         const rows = logs.filter(row => (!query.group || row.group === query.group)
           && (!query.from || row.time >= query.from && row.time <= query.to)
@@ -76,6 +77,8 @@ try {
         return query.full ? rows : rows.slice(0, 10)
       },
     }
+    window.groupReads = 0
+    window.logReads = []
     window.unmount = qqbot.mount(document.querySelector('#root'), api)
   }, require('../package.json').version)
   await mount()
@@ -141,8 +144,24 @@ try {
   assert.equal(await $('.entry').count(), 10)
   await $('#all').click()
   assert.equal(await $('tbody tr').count(), 12)
+  const updates = () => page.evaluate(() => {
+    window.logReads = []
+    window.groupReads = 0
+    send({ logRevision: session.logRevision + 1 })
+    send({ logRevision: session.logRevision + 1 })
+  })
+  await updates()
+  await page.waitForFunction(() => logReads.length)
+  assert.deepEqual(await page.evaluate(() => [groupReads, ...logReads.map(q => q.full)]), [0, true])
+  assert.equal(await $('.entry').count(), 10)
+  assert.equal(await $('tbody tr').count(), 12)
   await $('#search').fill('發送失敗')
   await $('#none').waitFor()
+  await updates()
+  await page.waitForFunction(() => logReads.length)
+  assert.deepEqual(await page.evaluate(() => logReads.map(q => q.search)), [undefined, '發送失敗'])
+  assert.equal(await $('.entry').count(), 10)
+  assert.equal(await $('tbody tr').count(), 0)
   await $('#search').fill('外掛已收到')
   await $('tbody tr').first().waitFor()
   await page.evaluate(() => send({
@@ -165,6 +184,7 @@ try {
   assert.equal(await $('.entry').count(), 10)
   assert.equal(await $('.activity .scope').inputValue(), '100000')
   await page.evaluate(() => { window.readFailure = true; send({ logRevision: 2 }) })
+  await $('.events .empty').waitFor()
   assert.equal(await $('.events').textContent(), '日誌讀取失敗')
   await page.evaluate(() => send({
     qq: 'offline', configError: '設定檔損毀，請修復。',
