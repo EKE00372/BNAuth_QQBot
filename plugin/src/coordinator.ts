@@ -215,12 +215,14 @@ export class Coordinator {
 
   async apply(ids: string[]) {
     if (this.closed || this.configError || this.pending) return
+    const storedAlready = equal(ids, this.saved)
+    if (storedAlready && equal(ids, this.monitor.active) && !(this.failed && equal(ids, this.failed))) return
     this.pending = true
     this.failed = undefined
     this.publish()
     let saved = false
     try {
-      const stored = equal(ids, this.saved) ? await this.services.config.read() : await this.services.config.save(ids)
+      const stored = storedAlready ? await this.services.config.read() : await this.services.config.save(ids)
       if (this.closed) return
       this.saved = stored
       if (!equal(stored, ids)) throw Error('設定已變更')

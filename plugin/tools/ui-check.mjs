@@ -90,6 +90,11 @@ try {
     if (shots) await page.screenshot({ path: join(shots, name + '.png'), fullPage: true })
   }
   await snap('dashboard')
+  assert.equal(await $('#apply').isDisabled(), true)
+  await $('.group').first().click()
+  assert.equal(await $('#apply').isEnabled(), true)
+  await $('.group').first().click()
+  assert.equal(await $('#apply').isDisabled(), true)
   assert.equal(await $('#group').inputValue(), '99999')
   assert.equal(await $('.stamp time').first().textContent(), '18:33:23')
   assert.equal(await $('.line').count(), 20)
@@ -116,6 +121,8 @@ try {
   await $('#apply').click()
   await page.evaluate(() => finish(true))
   assert.equal(await $('#feedback').textContent(), '已生效')
+  assert.equal(await $('#apply').isDisabled(), true)
+  await $('.group').nth(2).click()
   await page.evaluate(() => {
     // 套用回覆遺失，重新連線時服務端仍在處理。只看狀態確認結果。
     window.notice({ type: 'disconnected' })
@@ -125,9 +132,10 @@ try {
   await page.evaluate(() => {
     notice({ type: 'disconnected' })
     send({ pending: true })
-    send({ pending: false })
+    const ids = ['99999', '100000']
+    send({ pending: false, saved: ids, active: ids, watching: ids })
   })
-  assert.equal(await $('#apply').isEnabled(), true)
+  assert.equal(await $('#apply').isDisabled(), true)
   assert.equal(await $('#feedback').textContent(), '已生效')
   await $('#reload').click()
   assert.match(await $('#state').textContent(), /已停用/)
@@ -328,7 +336,7 @@ try {
   await page.evaluate(() => restore())
   await page.evaluate(() => releaseOld())
   await $('#feedback').filter({ hasText: '已生效' }).waitFor()
-  assert.equal(await $('#apply').isEnabled(), true)
+  assert.equal(await $('#apply').isDisabled(), true)
   assert.equal(await page.evaluate(() => saves), 1)
   await $('.events .entry').waitFor()
   await page.evaluate(() => window.unmount())

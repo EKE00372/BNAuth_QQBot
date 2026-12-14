@@ -406,6 +406,19 @@ test('停用後忽略晚到群列表、訊息與資料表，原訂閱已解除�
   assert.deepEqual(ctx.state().chats[b].map(row => row.text), ['訊息'])
 })
 
+test('選群與設定檔及生效清單相同，略過讀寫、日誌及狀態推送', async t => {
+  const ctx = await scenario(t)
+  await ctx.show()
+  const { config } = ctx.services
+  t.mock.method(config, 'read')
+  t.mock.method(config, 'save')
+  const before = [ctx.log.length, ctx.notices.length]
+  await ctx.app.apply([a, b])
+  assert.equal(config.read.mock.callCount(), 0)
+  assert.equal(config.save.mock.callCount(), 0)
+  assert.deepEqual([ctx.log.length, ctx.notices.length], before)
+})
+
 test('選群保存失敗可重試。保存後套用失敗沿用原清單，重開及重試只讀檔一次', async t => {
   const ctx = await scenario(t)
   await ctx.show()

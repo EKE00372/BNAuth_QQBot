@@ -32,7 +32,8 @@ export function selection(find: Find, api: Dashboard) {
     find('#amount').textContent = '已選 ' + draft.size + ' / ' + fields.size
     find('#apply span').textContent = again ? '重試' : '套用'
     find('#apply svg').toggleAttribute('hidden', !!again)
-    apply.disabled = !online || !!state.configError || !!pending || state.pending
+    const unchanged = !again && same(draft, state.active) && same(draft, state.saved)
+    apply.disabled = !online || !!state.configError || !!pending || state.pending || unchanged
     cancel.disabled = state.pending && !pending
     retry.disabled = !online
     for (const [id, box] of fields) {
