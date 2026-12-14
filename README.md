@@ -8,7 +8,9 @@
   Windows 11 x64　·　<a href="https://github.com/LuckyLilliaDev/LuckyLilliaBot/releases/tag/v9.0.13">LuckyLilliaBot Desktop v9.0.13</a>　·　NTQQ 1.1.9
 </p>
 
-![BNAuth QQBot 單頁後台預覽，使用模擬資料展示追蹤群組、群聊動態、處理紀錄與資料表](preview.png)
+![QQBot 後台預覽，群聊中示範回覆八位對齊碼與詩句，以及查詢 PTR 測試指南](preview.png)
+
+<p align="center"><sub>圖中的 <code>!測試</code> 為自訂回覆示意，0.3.3 尚未支援。</sub></p>
 
 ## 安裝與啟用
 
@@ -41,4 +43,13 @@ cd plugin && npm ci && npm run package
 | 修改詩句 | 編輯 `QQBot\poem.txt`，以 UTF-8 保存，每行一句。完成後重載外掛。 |
 | 更新外掛 | 只替換整個 `QQBot\plugin\`，再到 **插件 → BNAuth QQBot → 重载**。 |
 
-> 只監看群聊時可省略 `alias.json`。回覆會發到群內，請只使用已退役的對齊資料。
+> 只監看群聊時可省略 `alias.json`，回覆會發到群內。
+
+## 資料表
+
+* 自動發碼：請用 BNAuth 匯出 `alias.json`，別名即為 Bot 的要碼指令，固定為 "-" 開頭
+  * 指令固定以 `-` 開頭，別名未包含此前綴時，QQBot 會自動補上。例如：別名 `1477` 對應指令 `-1477`。
+* 自動回覆：在 QQBot 後台設定指令及對應回覆，指令固定以 `!` 開頭。
+* QQBot 只會回覆與資料表中指令文字**完全相符**的**單行純文字訊息**，不接受空白、換行、圖片、引用或 @ 提及。
+* QQBot 只回覆群聊，不回覆私訊。
+* 所有群組共用 2 秒回覆間隔（GCD），期間收到的指令會排隊處理。
