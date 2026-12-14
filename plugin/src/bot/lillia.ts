@@ -99,7 +99,7 @@ export function createHost(ctx: Context): Host {
         }
       })
       const offScope = ctx.on('plugins/changed', id => {
-        if (!closed && (!id || id === bots.ownerOf?.(ctx))) receiver.scope()
+        if (!closed && id && id === bots.ownerOf?.(ctx)) receiver.scope()
       })
       status(true)
       return () => {

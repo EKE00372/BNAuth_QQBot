@@ -207,6 +207,9 @@ test('SDK 以宿主範圍判定整群限制，部分成員排除只影響實際�
   assert.equal(await send(), 'failed')
   assert.deepEqual(bot.sent, [])
   await bot.receive('排除整群', { guildId: '99999' })
+  app.ctx.emit('plugins/changed')
+  app.ctx.emit('plugins/changed', 'other')
+  assert.equal(receiver.scope.mock.callCount(), 0)
   restricted = false
   app.ctx.emit('plugins/changed', 'entry')
   assert.equal(receiver.scope.mock.callCount(), 1)

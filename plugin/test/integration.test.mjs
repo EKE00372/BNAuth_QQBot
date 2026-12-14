@@ -463,6 +463,22 @@ test('同次入群只查一次列表，退群、重新入群和失敗後重試�
   assert.deepEqual(ctx.state().watching, [b])
 })
 
+test('限制期間加入的群沒有入群通知，放行後更新一次列表，不自動勾選', async t => {
+  const ctx = await scenario(t, [a])
+  ctx.blocked.add(b)
+  ctx.host.groups = async () => [{ id: a }]
+  await ctx.show()
+  ctx.app.detach(true)
+  ctx.host.groups = t.mock.fn(async () => [{ id: a }, { id: b }])
+  ctx.blocked.clear()
+  ctx.receiver().scope()
+  await settled()
+  await ctx.app.open(ctx.deliver)
+  assert.equal(ctx.host.groups.mock.callCount(), 1)
+  assert.deepEqual(ctx.state().groups.map(g => g.id), [a, b])
+  assert.deepEqual(ctx.state().watching, [a])
+})
+
 test('解除宿主限制時重新核對入退群，失去的群組不再監看', async t => {
   const ctx = await scenario(t)
   await ctx.show()

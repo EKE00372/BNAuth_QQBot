@@ -42,11 +42,10 @@ export class Monitor {
     const watching = active.filter(id => !blocked.has(id) && this.joined?.has(id))
     const removed = this.watching.filter(id => !watching.includes(id))
     for (const id of removed) this.histories.delete(id)
-    const lifted = [...this.blocked].some(id => ids.has(id) && !blocked.has(id))
     this.blocked = blocked
     this.watching = watching
     this.active = active
-    return { lifted, removed }
+    return removed
   }
 
   rows(saved: string[]): GroupRow[] {

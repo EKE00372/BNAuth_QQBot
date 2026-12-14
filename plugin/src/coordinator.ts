@@ -54,8 +54,9 @@ export class Coordinator {
       refresh: change => { void this.refresh(change) },
       scope: () => {
         if (this.closed) return
-        // 受限時宿主也可能略過入退群通知。解除後核對目前帳號的群列表。
-        if (this.reconcile() && this.monitor.online) void this.refresh()
+        // 宿主可能過濾新群的入群通知，僅核對已知群無法發現這些群。
+        this.reconcile()
+        if (this.monitor.online) void this.refresh()
         else this.publish()
       },
       message: event => this.message(event)
@@ -70,10 +71,9 @@ export class Coordinator {
   }
 
   private reconcile(next?: string[]) {
-    const { lifted, removed } = this.monitor.reconcile(id => this.host.allowed(id), this.saved, next)
+    const removed = this.monitor.reconcile(id => this.host.allowed(id), this.saved, next)
     for (const group of removed) this.batches.remove(group)
     if (this.wake && !this.batches.size) this.cancelQueue()
-    return lifted
   }
 
   private connection(info: Connection) {
