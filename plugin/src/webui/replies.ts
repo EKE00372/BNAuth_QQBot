@@ -86,7 +86,10 @@ export function replies(find: Find, api: Dashboard) {
       const actions = el('div', '', 'rule-tools')
       const toggle = el('button', editing ? '完成' : '編輯')
       const remove = el('button', '刪除', 'bad')
-      toggle.onclick = () => render(editing ? -1 : index)
+      toggle.onclick = () => {
+        render(editing ? -1 : index)
+        if (editing) list.children[index].scrollIntoView({ block: 'nearest' })
+      }
       remove.onclick = () => {
         draft.splice(index, 1)
         clearFeedback()
@@ -138,7 +141,7 @@ export function replies(find: Find, api: Dashboard) {
         const text = el('textarea')
         text.placeholder = '輸入文字或插入圖片'
         text.setAttribute('aria-label', '回覆內容')
-        text.rows = 3
+        text.rows = 4
         text.value = rule.reply
         text.oninput = () => {
           rule.reply = text.value

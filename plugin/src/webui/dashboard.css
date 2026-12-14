@@ -413,14 +413,14 @@ tr.separator td { padding-block: 5px; background: #f4f4f9; color: var(--dim); fo
   .table .summary { grid-column: 1/-1 }
 }
 
-#reply-dialog { --inset: 20px; --columns: 42px minmax(210px,28%) minmax(0,1fr) 96px; width: min(1040px,calc(100vw - 40px)); max-height: 85dvh; border-radius: 18px }
+#reply-dialog { --inset: 20px; --columns: 42px 186px minmax(0,1fr) 96px; width: min(1040px,calc(100vw - 40px)); min-height: min(520px,90dvh); overflow: hidden; border-radius: 18px }
 #reply-dialog .banner { margin-inline: var(--inset); min-height: 56px; gap: 12px }
 #enabled-count { margin-right: auto; background: var(--soft); color: var(--accent); border-radius: 20px; font-weight: 600; font-size: 12px; padding: 3px 9px }
 #enabled-count:empty { display: none }
 .rule-head,.rule { display: grid; grid-template-columns: var(--columns); gap: 12px; padding: 5px 8px; align-items: center; font-size: 13px }
 .rule-head { flex: none; background: #f6f6fa; padding-block: 7px; margin-inline: var(--inset); border-radius: 9px; color: var(--muted); font-weight: 600 }
 .rule-head>span:first-child,.rule-head>span:last-child { text-align: center }
-#rule-list { overflow: auto; min-height: 0; margin-inline: var(--inset); scrollbar-width: thin }
+#rule-list { flex: 1 1 auto; overflow: auto; min-height: 0; margin-inline: var(--inset); scrollbar-width: thin }
 .rule { min-height: 43px; line-height: 1.45; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
 .rule:last-child { border: 0 }
 .rule.editing { padding-block: 8px; background: #fff8fa; align-items: start }
@@ -436,7 +436,7 @@ tr.separator td { padding-block: 5px; background: #f4f4f9; color: var(--dim); fo
 .rule:not(.editing) .reply:not(:has(.rule-error)) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
 .commands input,.rule textarea { display: block; width: 100%; min-height: 32px; line-height: 18px; border: 1px solid #dcddec; border-radius: 7px; background: #fff; color: var(--ink); padding: 6px 7px; font-weight: 400 }
 .commands input::placeholder,.rule textarea::placeholder { color: #85879a }
-.rule textarea { min-height: 64px; height: 64px; resize: vertical }
+.rule textarea { min-height: 86px; field-sizing: content; resize: none }
 .rule [aria-invalid] { border-color: var(--red); outline-color: var(--red) }
 .rule-error { font-size: 12px; padding-top: 4px; font-weight: 500 }
 .rule-tools { display: flex; align-items: center; justify-content: center; gap: 2px; flex-wrap: wrap }
@@ -451,15 +451,16 @@ tr.separator td { padding-block: 5px; background: #f4f4f9; color: var(--dim); fo
 #rule-add { margin-right: auto; color: var(--accent) }
 #rule-status { font-size: 13px; overflow-wrap: anywhere; margin-right: 6px }
 @media(width < 920px) {
-  #reply-dialog { --columns: 38px minmax(115px,21%) minmax(0,1fr) 92px; --inset: 14px; width: calc(100vw - 24px) }
+  #reply-dialog { --columns: 38px 90px minmax(0,1fr) 92px; --inset: 14px; width: calc(100vw - 24px) }
   .rule-head,.rule { gap: 8px }
   .rule .commands { grid-template-columns: minmax(0,1fr); gap: 0 }
   .rule.editing .commands { gap: 5px }
-  .rule textarea { min-height: 69px; height: 69px }
+  .rule-head .commands span { padding: 0 }
 }
 @media(max-width:625px) {
   .rule-head { display: none }
-  .rule { grid-template-columns: 36px minmax(0,1fr) 88px; gap: 4px; padding-inline: 1px }
+  .rule .commands { max-width: 90px }
+  .rule { grid-template-columns: 36px minmax(0,1fr) 88px; gap: 4px; padding-inline: 4px }
   .rule-tools { grid-area: 1/3 }
   .rule .reply { grid-area: 2/2/3/-1 }
   .rule-tools button { padding-inline: 6px }
