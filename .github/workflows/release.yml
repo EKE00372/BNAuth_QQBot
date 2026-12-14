@@ -1,13 +1,18 @@
 name: BNAuth QQBot Release
+run-name: 發布 BNAuth QQBot ${{ inputs.version }}
 
 on:
-  push:
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 要發布的版本（例如 0.5.0 或 v0.5.0）
+        required: true
+        type: string
+
+concurrency: bnauth-qqbot-release
 
 jobs:
-  draft:
-    if: github.event.created
+  release:
     runs-on: windows-2025
     permissions:
       contents: write
@@ -16,8 +21,19 @@ jobs:
         working-directory: plugin
         shell: cmd
     steps:
+      - name: 確認版本格式
+        id: version
+        working-directory: .
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:VERSION.Trim() -notmatch '^v?([0-9]+\.[0-9]+\.[0-9]+)$') { throw '請輸入版本號，例如 0.5.0' }
+          "tag=v$($Matches[1])" >> $env:GITHUB_OUTPUT
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ steps.version.outputs.tag }}
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -26,9 +42,11 @@ jobs:
           package-manager-cache: false
 
       - name: 核對版本標籤
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: >-
           node -e "const tag = 'v' + require('./package.json').version;
-          if (process.env.GITHUB_REF_NAME !== tag) throw Error('Expected tag ' + tag)"
+          if (process.env.RELEASE_TAG !== tag) throw Error('Expected tag ' + tag)"
 
       - name: 安裝依賴
         run: npm ci
@@ -36,10 +54,26 @@ jobs:
       - name: 離線測試及打包正式版
         run: npm run package
 
-      - name: 建立 Release 草稿並附上正式版 ZIP
+      - name: 發布 Release 並附上正式版 ZIP
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create "%GITHUB_REF_NAME%" "dist\BNAuth_QQBot-%GITHUB_REF_NAME:~1%.zip"
-          --repo "%GITHUB_REPOSITORY%" --verify-tag --draft
-          --title "BNAuth QQBot %GITHUB_REF_NAME%" --generate-notes
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = $env:RELEASE_TAG
+          $zip = "dist\BNAuth_QQBot-$($tag.Substring(1)).zip"
+          $query = 'query($owner: String!, $repo: String!, $tag: String!) {
+            repository(owner: $owner, name: $repo) { release(tagName: $tag) { isDraft } }
+          }'
+          $result = gh api graphql -F 'owner={owner}' -F 'repo={repo}' -f "tag=$tag" -f "query=$query" | ConvertFrom-Json
+          $release = $result.data.repository.release
+          if ($null -eq $release) {
+            gh release create $tag $zip --verify-tag --title "BNAuth QQBot $tag" --generate-notes
+          } elseif ($release.isDraft) {
+            gh release upload $tag $zip --clobber
+            gh release edit $tag --draft=false
+          } else {
+            throw "$tag 已發布，未修改現有 Release。"
+          }
