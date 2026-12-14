@@ -3,8 +3,9 @@ import { test } from 'node:test'
 import { createTestApp } from '@luckylillia-dev/plugin-sdk/testing'
 import { Status } from '@satorijs/protocol'
 import { createHost } from '../lib/bot/lillia.js'
+import { animatedGif } from './fixtures/files.mjs'
 
-async function setup(t) {
+async function setup(t, { online = false } = {}) {
   const app = await createTestApp()
   const host = createHost(app.ctx)
   const messages = [], connections = []
@@ -15,8 +16,13 @@ async function setup(t) {
     refresh: t.mock.fn(),
     scope: t.mock.fn(),
   }
-  t.after(() => app.dispose())
-  return { app, host, receiver, messages, connections }
+  const bot = online ? app.bot({ platform: 'ntqq', selfId: '10001' }) : undefined
+  const close = online ? host.subscribe(receiver) : undefined
+  t.after(async () => {
+    close?.()
+    await app.dispose()
+  })
+  return { app, bot, host, receiver, messages, connections }
 }
 
 test('SDK 旁路可收到被前置外掛消費的群訊息，只取顯示文字和媒體標記', async t => {
@@ -51,11 +57,9 @@ test('SDK 旁路可收到被前置外掛消費的群訊息，只取顯示文字�
 })
 
 test('SDK 未追蹤群不展開訊息，開始追蹤後用原訂閱收訊', async t => {
-  const { app, host, receiver, messages } = await setup(t)
-  const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
+  const { app, bot, receiver, messages } = await setup(t, { online: true })
   let tracked = '100000'
   receiver.watches = t.mock.fn(id => id === tracked)
-  const close = host.subscribe(receiver)
   let reads = 0
   const session = { bot, selfId: '10001', guildId: '99999', type: 'message-created',
     event: {}, content: '測試', get elements() { ++reads; return [] } }
@@ -66,13 +70,10 @@ test('SDK 未追蹤群不展開訊息，開始追蹤後用原訂閱收訊', asyn
   tracked = session.guildId
   await bot.receive('測試', { guildId: tracked })
   assert.equal(messages[0].text, '測試')
-  close()
 })
 
 test('SDK 保留指令原文，首尾換行、混合元素及兩種引用均不能當成純文字', async t => {
-  const { app, host, receiver, messages } = await setup(t)
-  const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
-  const close = host.subscribe(receiver)
+  const { bot, messages } = await setup(t, { online: true })
   const group = { guildId: '99999', userId: '10002' }
   await bot.receive('-A&amp;&lt;B&gt;', group)
   assert.equal(messages.at(-1).text, '-A&<B>')
@@ -84,13 +85,10 @@ test('SDK 保留指令原文，首尾換行、混合元素及兩種引用均不�
   await bot.receive('', { ...group, event: { message: { id: 'm', content: '-A', quote: { id: '1' } } } })
   assert.equal(messages.at(-1).text, '-A')
   assert.equal(messages.at(-1).plain, false)
-  close()
 })
 
 test('SDK 合併多行、逐人提及，只送一則，文字中的標記不會變成額外提及', async t => {
-  const { app, host, receiver } = await setup(t)
-  const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
-  const close = host.subscribe(receiver)
+  const { bot, host } = await setup(t, { online: true })
   const result = await host.send('10001', '99999', [
     { parts: ['甲 <at/> & 乙'], people: ['10002', '10003'] },
     { parts: ['丙'], people: ['10002'] },
@@ -100,16 +98,12 @@ test('SDK 合併多行、逐人提及，只送一則，文字中的標記不會�
     channelId: '99999',
     content: '甲 &lt;at/&gt; &amp; 乙 <at id="10002"/> <at id="10003"/>\n丙 <at id="10002"/>',
   }])
-  close()
 })
 
 test('SDK 圖文交錯和純圖片合併送出，保留動圖、排版與各自提及', async t => {
-  const { app, host, receiver } = await setup(t)
-  const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
-  const close = host.subscribe(receiver)
-  // 1 × 1 黑白兩影格，前後放入不屬於圖片的位元組。
-  const gif = 'R0lGODlhAQABAIAAAAAAAP///yH5BAAUAAAALAAAAAABAAEAAAICRAEAIfkEABQAAAAsAAAAAAEAAQAAAgJMAQA7'
-  const bytes = new Uint8Array([0, ...Buffer.from(gif, 'base64'), 0]).subarray(1, -1)
+  const { bot, host } = await setup(t, { online: true })
+  // 裁掉頭尾兩個多餘位元組，確認宿主只收到圖片。
+  const bytes = new Uint8Array([0, ...Buffer.from(animatedGif, 'base64'), 0]).subarray(1, -1)
   const image = { bytes, mime: 'image/gif' }
   const text = '  指南 🐤\nhttps://example.test/ '
   const result = await host.send('10001', '99999', [
@@ -117,18 +111,15 @@ test('SDK 圖文交錯和純圖片合併送出，保留動圖、排版與各自�
     { parts: [image], people: ['10003'] },
   ])
   assert.equal(result, 'accepted')
-  const tag = '<img src="data:image/gif;base64,' + gif + '"/>'
+  const tag = '<img src="data:image/gif;base64,' + animatedGif + '"/>'
   assert.deepEqual(bot.sent, [{
     channelId: '99999',
     content: text + tag + '\n集合   <at id="10002"/>\n' + tag + ' <at id="10003"/>',
   }])
-  close()
 })
 
 test('SDK 發送失敗、等候回傳逾時及沒有回執時不重送', async t => {
-  const { app, host, receiver } = await setup(t)
-  const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
-  const close = host.subscribe(receiver)
+  const { app, bot, host } = await setup(t, { online: true })
   const send = () => host.send('10001', '99999', [{ parts: ['甲'], people: ['10002'] }])
   const cancel = app.ctx.on('bot/before-send', async () => [])
   assert.equal(await send(), 'unknown')
@@ -139,13 +130,10 @@ test('SDK 發送失敗、等候回傳逾時及沒有回執時不重送', async t
     assert.equal(await send(), expected)
     assert.equal(bot.sendMessage.mock.callCount(), 1)
   }
-  close()
 })
 
 test('SDK 群列表讀完所有分頁才交付，第二頁失敗或換號時放棄整批', async t => {
-  const { app, host, receiver } = await setup(t)
-  const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
-  const close = host.subscribe(receiver)
+  const { app, bot, host } = await setup(t, { online: true })
   const first = { data: [{ id: '100000', name: '乙', avatar: 'https://example.test/g' }], next: 'page2' }
   const second = { data: [{ id: '99999' }] }
   const pages = []
@@ -168,7 +156,6 @@ test('SDK 群列表讀完所有分頁才交付，第二頁失敗或換號時放�
   pending.resolve(first)
   await assert.rejects(request)
   assert.equal(bot.getGuildList.mock.callCount(), 1)
-  close()
 })
 
 test('SDK 上下線、換號及入退群事件只處理當前帳號，重載後不累積監聽', async t => {

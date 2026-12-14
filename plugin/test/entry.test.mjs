@@ -1,31 +1,20 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, realpath } from 'node:fs/promises'
-import { join, basename, dirname, resolve } from 'node:path'
+import { copyFile, mkdir, readFile, readdir } from 'node:fs/promises'
+import { join, dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createTestApp } from '@luckylillia-dev/plugin-sdk/testing'
 import { spawnSync } from 'node:child_process'
 import { botTitle } from '../lib/contracts.js'
 import { lock } from '../lib/bot/lock.js'
+import { sandbox } from './fixtures/files.mjs'
 
 const id = () => randomBytes(16).toString('hex')
-const root = resolve('.build')
 const entry = 'lib/index.js'
 
-async function folder(t) {
-  await mkdir(root, {recursive:true})
-  const dir = await mkdtemp(join(root, 'test-'))
-  t.after(async () => {
-    assert.equal(dirname(await realpath(dir)), await realpath(root))
-    assert.match(basename(dir), /^test-[\w-]+$/)
-    await rm(dir, {recursive:true})
-  })
-  return dir
-}
-
 test('兩個實例同時啟用只有一個成功。持有者停用或結束程序後可重開', async t => {
-  const dir = await folder(t)
+  const dir = await sandbox(t)
   const results = await Promise.allSettled([lock(dir), lock(dir)])
   const accepted = results.filter(s => s.status === 'fulfilled')
   for (const result of accepted) await result.value()
@@ -39,7 +28,10 @@ test('兩個實例同時啟用只有一個成功。持有者停用或結束程�
 })
 
 test('SDK 載入入口，後台單開、重連、離開、重開及實例間讀回選群', async t => {
-  const dir = await folder(t)
+  // 複製後的入口仍需從 plugin/node_modules 載入宿主 SDK。
+  const root = resolve('.build')
+  await mkdir(root, { recursive: true })
+  const dir = await sandbox(t, root)
   const dest = join(dir, 'plugin', entry)
   await mkdir(dirname(dest), {recursive:true})
   await copyFile(entry, dest)

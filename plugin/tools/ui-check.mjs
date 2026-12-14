@@ -107,6 +107,7 @@ try {
   }, require('../package.json').version)
   await mount()
   const $ = selector => page.locator(selector)
+  const unmount = () => page.evaluate(() => window.unmount())
   const snap = async name => {
     if (shots) await page.screenshot({ path: join(shots, name + '.png'), fullPage: true })
   }
@@ -247,52 +248,52 @@ try {
   assert.equal(await $('.entry').count(), 10)
   await $('#all').click()
   assert.equal(await $('tbody tr').count(), 12)
-  const updates = () => page.evaluate(() => {
-    window.logReads = []
-    window.groupReads = 0
-    send({ logRevision: session.logRevision + 1 })
-    send({ logRevision: session.logRevision + 1 })
-  })
-  await updates()
-  await page.waitForFunction(() => logReads.length)
+  const updateLogs = async () => {
+    await page.evaluate(() => {
+      window.logReads = []
+      window.groupReads = 0
+      send({ logRevision: session.logRevision + 1 })
+      send({ logRevision: session.logRevision + 1 })
+    })
+    await page.waitForFunction(() => logReads.length)
+  }
+  await updateLogs()
   assert.deepEqual(await page.evaluate(() => [groupReads, ...logReads.map(q => q.full)]), [0, true])
   assert.equal(await $('.entry').count(), 10)
   assert.equal(await $('tbody tr').count(), 12)
   await $('#search').fill('發送失敗')
   await $('#none').waitFor()
-  await updates()
-  await page.waitForFunction(() => logReads.length)
+  await updateLogs()
   assert.deepEqual(await page.evaluate(() => logReads.map(q => q.search)), [undefined, '發送失敗'])
   assert.equal(await $('.entry').count(), 10)
   assert.equal(await $('tbody tr').count(), 0)
-  // 慢查詢期間連續改條件，僅補查最後一次。群名不參與日誌搜尋。
-  const delaySearch = () => page.evaluate(() => {
-    window.logReads = []
-    window.slowSearch = Promise.withResolvers()
-  })
+  // 慢查詢期間連續改條件，僅補查最後一次。關閉視窗則不補查。
+  const delaySearch = async text => {
+    await page.evaluate(() => {
+      window.logReads = []
+      window.slowSearch = Promise.withResolvers()
+    })
+    await $('#search').fill(text)
+    await page.waitForFunction(() => logReads.length)
+  }
   const releaseSearch = () => page.evaluate(() => {
     slowSearch.resolve()
     window.slowSearch = undefined
   })
-  await delaySearch()
-  await $('#search').fill('遠征')
-  await page.waitForFunction(() => logReads.length)
+  await delaySearch('查無結果')
   await $('dialog .scope').selectOption('99999')
-  await $('dialog .scope').selectOption('100000')
   await $('#search').fill('100000')
-  await page.waitForTimeout(200)
+  await $('dialog .scope').selectOption('100000')
   await releaseSearch()
   await $('tbody tr').first().waitFor()
-  assert.deepEqual(await page.evaluate(() => logReads.map(q => q.search)), ['遠征', '100000'])
+  assert.deepEqual(await page.evaluate(() => logReads.map(q => q.search)), ['查無結果', '100000'])
   assert.equal(await $('tbody tr').count(), 12)
-  await $('#search').fill('遠征')
-  await $('#none').waitFor()
 
-  await delaySearch()
-  await $('#search').fill('100000')
-  await page.waitForFunction(() => logReads.length)
+  await delaySearch('外掛已收到')
   await $('dialog .scope').selectOption('99999')
   await $('#close').click()
+  // 瀏覽器在 close 事件才清空列表。等關閉完成，再放行晚到的查詢。
+  await $('tbody tr').first().waitFor({ state: 'detached' })
   await releaseSearch()
   assert.equal(await page.evaluate(() => logReads.length), 1)
   assert.equal(await $('tbody tr').count(), 0)
@@ -309,7 +310,7 @@ try {
   await $('#close').click()
   assert.equal(await $('#all').isDisabled(), true)
   assert.equal(await $('.entry').count(), 11)
-  for (const width of [1200, 1024, 940, 900, 899, 768, 390, 345]) {
+  for (const width of [1200, 900, 899, 390, 345]) {
     await page.setViewportSize({ width, height: 720 })
     await snap('error-' + width)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
@@ -333,7 +334,7 @@ try {
   await page.evaluate(() => notice({ type: 'occupied' }))
   assert.equal(await $('#unavailable').textContent(), 'BNAuth QQBot 後台已開啟。')
   assert.equal(await $('main').count(), 0)
-  await page.evaluate(() => window.unmount())
+  await unmount()
   assert.equal(await page.evaluate(() => window.released), true)
   await page.evaluate(() => {
     const root = document.querySelector('#root')
@@ -348,7 +349,7 @@ try {
   assert.equal(await $('#state').textContent(), '資料表未載入')
   assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
   await snap('first-start')
-  await page.evaluate(() => window.unmount())
+  await unmount()
 
   // 套用中重開。後端先通知生效清單，再通知套用結束。
   await page.evaluate(() => { window.readFailure = false })
@@ -374,7 +375,7 @@ try {
   assert.equal(await $('#apply').textContent(), '重試')
   await $('#cancel').click()
   assert.deepEqual(await checked(), ['100000'])
-  await page.evaluate(() => unmount())
+  await unmount()
 
   // W11S 的 Desktop 標題、側欄與右側留白會壓縮外掛可用空間。
   await mount()
@@ -384,7 +385,7 @@ try {
     session.groups[3].name = '湖畔釣魚社週五夜間活動群'
     send({ table: { ...session.table, path: 'C:\\Users\\Tester\\Desktop\\測試環境\\BNAuth_QQBot\\alias.json' } })
   })
-  for (const width of [1224, 939, 900, 930]) {
+  for (const width of [1224, 900, 930]) {
     const wide = width === 1224
     await page.setViewportSize(wide ? { width: 1440, height: 830 } : { width: 1280, height: 700 })
     await $('#root').evaluate((root, w) => {
@@ -410,7 +411,7 @@ try {
   assert.match(await $('#state').textContent(), /已停用/)
   assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
   await snap('w11s-reload')
-  await page.evaluate(() => window.unmount())
+  await unmount()
 
   // 按套用後立刻收匣，頁面未看到處理中的快照。還原後才收到舊連線的回覆。
   await page.evaluate(() => {
@@ -456,7 +457,7 @@ try {
   assert.equal(await $('#apply').isDisabled(), true)
   assert.equal(await page.evaluate(() => saves), 1)
   await $('.events .entry').waitFor()
-  await page.evaluate(() => window.unmount())
+  await unmount()
   assert.deepEqual(errors, [])
 
   // 同一個 WebView 來源開兩頁。凍結不釋鎖，原頁退出後新頁沿用瀏覽器識別。

@@ -1,81 +1,87 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import { ConfigStore, readPoems } from '../lib/bot/files.js'
+import { ConfigStore, ReplyStore, readPoems } from '../lib/bot/files.js'
 import { Journal } from '../lib/bot/logs.js'
-
-async function sandbox(t) {
-  const base = resolve(tmpdir())
-  const root = await fs.mkdtemp(join(base, 'qqbot-test-'))
-  t.after(async () => {
-    if (dirname(root) === base && /^qqbot-test-\w{6}$/.test(basename(root))) {
-      await fs.rm(root, { recursive: true })
-    }
-  })
-  return root
-}
+import { sandbox } from './fixtures/files.mjs'
 
 const a = '99999', b = '100000', c = '200000'
+const guide = { command: '測試', reply: '  https://xxxx.com 🌟\n12.2PTR 測試指南  ' }
+const meeting = { command: '!Go', reply: '集合' }
 
-test('設定缺檔不建立，升序存檔，並行核對等寫入完成，重開可讀，未變不重寫', async t => {
-  const root = await sandbox(t)
-  const path = join(root, 'config.json')
-  const config = new ConfigStore(root)
-  assert.deepEqual(await config.read(), [])
-  await config.save([])
-  assert.deepEqual(await fs.readdir(root), [])
-  const save = config.save([b, a])
-  assert.deepEqual(await config.read(), [a, b])
-  assert.deepEqual(await save, [a, b])
-  assert.deepEqual(JSON.parse(await fs.readFile(path, 'utf8')), [a, b])
-  const manual = JSON.stringify([b, a], null, 2)
-  await fs.writeFile(path, manual)
-  const reopened = new ConfigStore(root)
-  assert.deepEqual(await reopened.read(), [a, b])
-  await reopened.save([a, b])
-  assert.equal(await fs.readFile(path, 'utf8'), manual)
-  await reopened.save([])
-  assert.equal(await fs.readFile(path, 'utf8'), '[]')
-  assert.deepEqual(await new ConfigStore(root).read(), [])
-})
+// 兩種清單走同一套保存流程，各自驗證群號排序、指令補前綴及欄位格式。
+for (const { file, Store, input, saved, invalid, damaged } of [
+  {
+    file: 'config.json', Store: ConfigStore, input: [b, a], saved: [a, b],
+    invalid: ['[1]', '[""]', '["123 "]', '["12a"]'], damaged: /設定檔損毀/,
+  },
+  {
+    file: 'replies.json', Store: ReplyStore, input: [guide, meeting],
+    saved: [{ ...guide, command: '!測試' }, meeting], damaged: /自動回覆檔損毀/,
+    invalid: ['[null]', '[{"command":1,"reply":""}]',
+      JSON.stringify([meeting, { ...meeting, command: 'Go' }]), JSON.stringify([{ ...guide, reply: '  ' }])],
+  },
+]) {
+  test(file + ' 缺檔不建立，讀取等候保存完成，重開後未變更不重寫', async t => {
+    const root = await sandbox(t)
+    const path = join(root, file)
+    const store = new Store(root)
+    assert.deepEqual(await store.read(), [])
+    await store.save([])
+    assert.deepEqual(await fs.readdir(root), [])
+    const writing = store.save(input)
+    assert.deepEqual(await store.read(), saved)
+    assert.deepEqual(await writing, Store === ConfigStore ? saved : [])
+    assert.deepEqual(JSON.parse(await fs.readFile(path, 'utf8')), saved)
+    const manual = JSON.stringify(input, null, 2)
+    await fs.writeFile(path, manual)
+    const reopened = new Store(root)
+    assert.deepEqual(await reopened.read(), saved)
+    await reopened.save(saved)
+    assert.equal(await fs.readFile(path, 'utf8'), manual)
+    await reopened.save([])
+    assert.equal(await fs.readFile(path, 'utf8'), '[]')
+    assert.deepEqual(await new Store(root).read(), [])
+  })
 
-test('設定損毀或讀取失敗時保留原檔，修復後重新讀取', async t => {
-  const root = await sandbox(t)
-  const path = join(root, 'config.json')
-  const config = new ConfigStore(root)
-  for (const data of ['', '[', '{}', '[1]', '[""]', '["123 "]', '["12a"]', Buffer.from([0xff])]) {
-    await fs.writeFile(path, data)
-    await assert.rejects(config.read(), /設定檔損毀，請修復。/)
-    await assert.rejects(config.save([a]), /設定檔損毀，請修復。/)
-    assert.deepEqual(await fs.readFile(path), Buffer.from(data))
-  }
-  await fs.unlink(path)
-  await fs.mkdir(path)
-  await assert.rejects(config.read(), /設定檔讀取失敗，請檢查權限。/)
-  await fs.rmdir(path)
-  await fs.writeFile(path, JSON.stringify([b]))
-  assert.deepEqual(await config.read(), [b])
-})
+  test(file + ' 損毀或讀取失敗時保留原檔，修復後重新讀取', async t => {
+    const root = await sandbox(t)
+    const path = join(root, file)
+    const store = new Store(root)
+    for (const data of ['', '[', '{}', Buffer.from([0xff]), ...invalid]) {
+      await fs.writeFile(path, data)
+      await assert.rejects(store.read(), damaged)
+      await assert.rejects(store.save(input), damaged)
+      assert.deepEqual(await fs.readFile(path), Buffer.from(data))
+    }
+    await fs.unlink(path)
+    await fs.mkdir(path)
+    await assert.rejects(store.read(), /讀取失敗，請檢查權限/)
+    await fs.rmdir(path)
+    await fs.writeFile(path, JSON.stringify(input))
+    assert.deepEqual(await store.read(), saved)
+  })
 
-test('替換設定失敗，保留已保存清單，重試成功，套用重試不再寫檔', async t => {
-  const root = await sandbox(t)
-  const config = new ConfigStore(root)
-  await config.save([a, b])
-  const blocked = t.mock.method(fs, 'rename', async () => { throw new Error('locked') })
-  await assert.rejects(config.save([b, c]), /套用失敗，請重試。/)
-  assert.deepEqual(await config.read(), [a, b])
-  assert.deepEqual(await fs.readdir(root), ['config.json'])
-  blocked.mock.restore()
-  const calls = t.mock.method(fs, 'rename')
-  await config.save([b, c])
-  await config.save([b, c])
-  assert.equal(calls.mock.callCount(), 1)
-  assert.deepEqual(await config.read(), [b, c])
-})
+  test(file + ' 替換失敗保留原清單，重試成功後不再寫檔', async t => {
+    const root = await sandbox(t)
+    const store = new Store(root)
+    await store.save(input)
+    const next = saved.slice(1)
+    const blocked = t.mock.method(fs, 'rename', async () => { throw Error('locked') })
+    await assert.rejects(store.save(next), /套用失敗，請重試。/)
+    assert.deepEqual(await store.read(), saved)
+    assert.deepEqual(await fs.readdir(root), [file])
+    blocked.mock.restore()
+    const writes = t.mock.method(fs, 'writeFile')
+    await store.save(next)
+    await store.save(next)
+    assert.equal(writes.mock.callCount(), 1)
+    assert.deepEqual(await new Store(root).read(), next)
+  })
+}
 
 test('詩句只保留非空行，缺檔、讀取或編碼失敗與無可用詩句共用替代文字', async t => {
   const root = await sandbox(t)
@@ -98,26 +104,35 @@ const history = async root => (await fs.readdir(join(root, 'logs'))).filter(name
 const logPath = (root, name) => join(root, 'logs', name)
 const all = { full: true }
 
-// 每次由獨立 Node 程序記一份。第 3 次不記停止。
-async function tenStarts(root) {
-  const program = [
-    'const {Journal}=await import(' + JSON.stringify(moduleURL.href) + ')',
-    'const log=new Journal(process.argv[1])',
-    'await log.start()',
-    'if (process.argv[2]!=="3") await log.write("stop")',
-    'if (log.missing.length) process.exitCode=1',
-  ].join(';')
+// 準備前十次啟動的日誌，第三份缺少停止紀錄。只在驗證跨程序行為時啟動 Node。
+async function previousLogs(root) {
+  await fs.mkdir(join(root, 'logs'))
   for (let i = 1; i <= 10; i++) {
-    await promisify(execFile)(process.execPath, ['--input-type=module', '-e', program, root, String(i)])
+    const time = 1_700_000_000_000 + i * 1000
+    const rows = [{ time, source: 'BNAuth QQBot', stage: '啟動', result: '已啟動' }]
+    if (i !== 3) rows.push({ time: time + 1, source: 'BNAuth QQBot', stage: '停止', result: '已停止' })
+    const text = rows.map(row => JSON.stringify(row)).join('\n') + '\n'
+    await fs.writeFile(logPath(root, 'qqbot-' + time + '.log'), text)
   }
-  const list = await history(root)
-  assert.equal(list.length, 10)
-  return list
+  return history(root)
+}
+
+async function startAnotherProcess(root, messages = 0) {
+  const program = `
+    import { Journal } from ${JSON.stringify(moduleURL.href)}
+    const log = new Journal(process.argv[1])
+    await log.start()
+    for (let i = 0; i < Number(process.argv[2]); i++) {
+      await log.write('received', { group: '${b}', received: Date.now() })
+    }
+    if (log.missing.length) process.exitCode = 1
+  `
+  await promisify(execFile)(process.execPath, ['--input-type=module', '-e', program, root, String(messages)])
 }
 
 test('第 11 次啟動先失敗，保留前 10 份，恢復後首筆為啟動，註明缺漏再記新事件', async t => {
   const root = await sandbox(t)
-  const before = await tenStarts(root)
+  const before = await previousLogs(root)
   const log = new Journal(root)
   const blocked = t.mock.method(fs, 'writeFile', async () => { throw new Error('access denied') })
   await log.start()
@@ -138,7 +153,7 @@ test('第 11 次啟動先失敗，保留前 10 份，恢復後首筆為啟動，
 
 test('最舊檔案被占用時暫留 11 份，下一個程序啟動才清理，忽略空檔', async t => {
   const root = await sandbox(t)
-  const before = await tenStarts(root)
+  const before = await previousLogs(root)
   const empty = 'qqbot-1000000000000.log'
   await fs.writeFile(logPath(root, empty), '')
   const blocked = t.mock.method(fs, 'unlink', async () => { throw new Error('locked') })
@@ -150,8 +165,7 @@ test('最舊檔案被占用時暫留 11 份，下一個程序啟動才清理，�
   await log.write('offline')
   await new Journal(root).start()
   assert.equal((await history(root)).length, 12)
-  const program = 'const {Journal}=await import(' + JSON.stringify(moduleURL.href) + ');await new Journal(process.argv[1]).start()'
-  await promisify(execFile)(process.execPath, ['--input-type=module', '-e', program, root])
+  await startAnotherProcess(root)
   const after = await history(root)
   assert.equal(after.length, 11)
   assert.equal(after[0], empty)
@@ -181,13 +195,7 @@ test('跨檔篩選從全部紀錄取最近十筆，完整日誌可搜尋、按�
   const root = await sandbox(t)
   const log = new Journal(root)
   await log.start()
-  const program = [
-    'const {Journal}=await import(' + JSON.stringify(moduleURL.href) + ')',
-    'const log=new Journal(process.argv[1])',
-    'await log.start()',
-    'for (let i=0;i<12;i++) await log.write("received",{group:"100000",received:Date.now()})',
-  ].join(';')
-  await promisify(execFile)(process.execPath, ['--input-type=module', '-e', program, root])
+  await startAnotherProcess(root, 12)
   await log.start()
   assert.deepEqual(await log.groups(), [b])
   for (let i = 0; i < 10; i++) await log.write('received', { group: a, received: Date.now() })
