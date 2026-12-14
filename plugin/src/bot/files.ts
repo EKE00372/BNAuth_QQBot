@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { join } from 'node:path'
-import { compareIds, type ReplyIssue, type ReplyPart, type ReplyRule } from '../contracts.js'
+import { compareIds, type GroupSelection, type ReplyIssue, type ReplyPart, type ReplyRule } from '../contracts.js'
 import { imageMime, isReplyRuleList, normalizeRule, splitReply, validateRules } from '../unattended/replies.js'
 
 export async function readUtf8(path: string): Promise<string> {
@@ -26,6 +26,18 @@ export function groupIds(value: unknown): string[] {
   return [...new Set<string>(value)].sort(compareIds)
 }
 
+export function groupSelection(input: unknown): GroupSelection {
+  const value = input as Partial<GroupSelection> | null
+  return { replies: groupIds(value?.replies), codes: groupIds(value?.codes) }
+}
+
+function readSelection(value: unknown): GroupSelection {
+  if (!Array.isArray(value)) return groupSelection(value)
+  // 舊版每個追蹤群都啟用兩種功能，修改選群時才換成新格式。
+  const ids = groupIds(value)
+  return { replies: ids, codes: [...ids] }
+}
+
 // 每個資料目錄只會有一套啟用中的外掛。重連核對與套用須等前次讀寫完成。
 export class Serial {
   private tail: Promise<void> = Promise.resolve()
@@ -39,21 +51,21 @@ export class Serial {
   idle(): Promise<void> { return this.tail }
 }
 
-abstract class ListStore<T> {
+abstract class JsonStore<T> {
   protected readonly queue = new Serial()
 
-  constructor(private readonly path: string, private readonly parse: (value: unknown) => T[],
+  constructor(private readonly path: string, private readonly parse: (value: unknown) => T, private readonly empty: () => T,
     private readonly readError: string, private readonly formatError: string) {}
 
-  read(): Promise<T[]> { return this.queue.run(() => this.load()) }
+  read(): Promise<T> { return this.queue.run(() => this.load()) }
   idle(): Promise<void> { return this.queue.idle() }
 
-  private async load(): Promise<T[]> {
+  private async load(): Promise<T> {
     let bytes: Buffer
     try {
       bytes = await fs.readFile(this.path)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return this.empty()
       throw new Error(this.readError)
     }
     try {
@@ -63,7 +75,7 @@ abstract class ListStore<T> {
     }
   }
 
-  protected async replace(next: T[]) {
+  protected async replace(next: T) {
     const text = JSON.stringify(next)
     if (JSON.stringify(await this.load()) === text) return
     const tmp = this.path + '.' + randomUUID() + '.tmp'
@@ -78,13 +90,14 @@ abstract class ListStore<T> {
   }
 }
 
-export class ConfigStore extends ListStore<string> {
+export class ConfigStore extends JsonStore<GroupSelection> {
   constructor(root: string) {
-    super(join(root, 'config.json'), groupIds, '設定檔讀取失敗，請檢查權限。', '設定檔損毀，請修復。')
+    super(join(root, 'config.json'), readSelection, () => ({ replies: [], codes: [] }),
+      '設定檔讀取失敗，請檢查權限。', '設定檔損毀，請修復。')
   }
 
-  async save(ids: string[]): Promise<string[]> {
-    const next = groupIds(ids)
+  async save(selection: GroupSelection): Promise<GroupSelection> {
+    const next = groupSelection(selection)
     return this.queue.run(async () => {
       await this.replace(next)
       return next
@@ -92,14 +105,14 @@ export class ConfigStore extends ListStore<string> {
   }
 }
 
-export class ReplyStore extends ListStore<ReplyRule> {
+export class ReplyStore extends JsonStore<ReplyRule[]> {
   private readonly directory: string
 
   constructor(root: string) {
     super(join(root, 'replies.json'), value => {
       if (!isReplyRuleList(value) || validateRules(value).length) throw new Error()
       return value.map(normalizeRule)
-    }, '自動回覆檔讀取失敗，請檢查權限後重載外掛。', '自動回覆檔損毀，請修復後重載外掛。')
+    }, () => [], '自動回覆檔讀取失敗，請檢查權限後重載外掛。', '自動回覆檔損毀，請修復後重載外掛。')
     this.directory = join(root, 'images')
   }
 

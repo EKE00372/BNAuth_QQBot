@@ -48,14 +48,8 @@ export class Batches {
     if (sentAt !== undefined) this.next = sentAt + 2000
   }
 
-  remove(group: string) {
-    this.pending.delete('!' + group)
-    this.pending.delete('-' + group)
-  }
-
-  clear(prefix?: Prefix) {
-    if (!prefix) return this.pending.clear()
-    for (const [key, batch] of this.pending) if (batch.prefix === prefix) this.pending.delete(key)
+  cancel(matches: (batch: Batch) => boolean) {
+    for (const [key, batch] of this.pending) if (matches(batch)) this.pending.delete(key)
   }
 }
 

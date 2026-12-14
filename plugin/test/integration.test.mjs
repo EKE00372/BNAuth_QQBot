@@ -7,6 +7,7 @@ import { normalizeRule } from '../lib/unattended/replies.js'
 import { table, rows } from './fixtures/tables.mjs'
 
 const a = '99999', b = '100000', c = '200000'
+const both = ids => ({ replies: ids, codes: ids })
 const sample = [{ id: b, name: '同名' }, { id: a, name: '同名' }, { id: c }]
 const emptyTable = table()
 const guide = { command: '!Guide', reply: '  https://xxxx.com  🌟\n12.2PTR 測試指南  ' }
@@ -19,7 +20,7 @@ async function scenario(t, selected = [a, b]) {
   const notices = []
   const log = []
   const sent = []
-  let selection = selected
+  let selection = both(selected)
   let rules = []
   const host = {
     subscribe(receiver) {
@@ -46,8 +47,8 @@ async function scenario(t, selected = [a, b]) {
       async idle() {},
     },
     config: {
-      async read() { return selection.slice() },
-      async save(ids) { selection = ids.slice(); return selection.slice() },
+      async read() { return structuredClone(selection) },
+      async save(ids) { selection = structuredClone(ids); return structuredClone(selection) },
       async idle() {},
     },
     journal: {
@@ -100,23 +101,23 @@ test('未登入或未選群不監看。套用依群號區分同名群，移除�
   assert.deepEqual(ctx.state().groups.map(g => g.id), [a, b, c])
   ctx.message(a, '1')
   assert.deepEqual(ctx.state().chats, {})
-  await ctx.app.apply([a, b])
+  await ctx.app.apply(both([a, b]))
   assert.deepEqual(ctx.state().watching, [a, b])
   ctx.message(a, '2')
   ctx.message(b, '2')
   ctx.message(c, '2')
   assert.deepEqual(Object.keys(ctx.state().chats), [a, b])
   const retained = ctx.state().chats[b]
-  await ctx.app.apply([b, c])
+  await ctx.app.apply(both([b, c]))
   assert.deepEqual(ctx.state().chats, { [b]: retained })
-  await ctx.app.apply([a, b])
+  await ctx.app.apply(both([a, b]))
   assert.deepEqual(ctx.state().chats, { [b]: retained })
-  await ctx.app.apply([])
+  await ctx.app.apply(both([]))
   assert.deepEqual(ctx.state().chats, {})
   assert.deepEqual(ctx.state().watching, [])
   await ctx.app.stop()
   await ctx.start()
-  assert.deepEqual(ctx.state().saved, [])
+  assert.deepEqual(ctx.state().saved, both([]))
 })
 
 test('開頁前及關頁後照常暫存，每群最近 20 則與判重範圍同步，換號清空', async t => {
@@ -283,7 +284,7 @@ test('後台斷線期間受限、退群及恢復。列表失敗仍沿用已確�
   assert.equal(ctx.state().groups[0].restricted, true)
   assert.equal(ctx.state().groups[0].absent, false)
   assert.deepEqual(ctx.state().watching, [b])
-  assert.deepEqual(ctx.state().saved, [a, b])
+  assert.deepEqual(ctx.state().saved, both([a, b]))
   ctx.blocked.clear()
   ctx.receiver().scope()
   assert.deepEqual(ctx.state().watching, [a, b])
@@ -318,7 +319,7 @@ test('換號時中止舊群列表，保存選群及重新載入資料表繼續�
   let reads = 0
   ctx.services.readTable = () => { ++reads; return loadingTable.promise }
   const refresh = ctx.app.refresh()
-  const apply = ctx.app.apply([b, c])
+  const apply = ctx.app.apply(both([b, c]))
   const reload = ctx.app.reload()
   const duplicate = ctx.app.reload()
   assert.equal(ctx.state().pending, true)
@@ -351,7 +352,7 @@ test('開頁核對設定期間關頁，晚到結果不能重新訂閱，後端�
   ctx.services.config.read = () => read.promise
   const opening = ctx.app.open(ctx.deliver)
   ctx.app.detach(true)
-  read.resolve([a, b])
+  read.resolve(both([a, b]))
   await opening
   ctx.message(a, '1')
   await settled()
@@ -395,7 +396,7 @@ test('選群與設定檔及生效清單相同，略過讀寫、日誌及狀態�
   t.mock.method(config, 'read')
   t.mock.method(config, 'save')
   const before = [ctx.log.length, ctx.notices.length]
-  await ctx.app.apply([a, b])
+  await ctx.app.apply(both([a, b]))
   assert.equal(config.read.mock.callCount(), 0)
   assert.equal(config.save.mock.callCount(), 0)
   assert.deepEqual([ctx.log.length, ctx.notices.length], before)
@@ -411,21 +412,21 @@ test('選群保存失敗可重試。保存後套用失敗沿用原清單，重�
     if (!writes++) throw Error('套用失敗，請重試。')
     return save(ids)
   }
-  await ctx.app.apply([b,c])
-  assert.deepEqual(ctx.state().saved,[a,b])
-  assert.deepEqual(ctx.state().active,[a,b])
-  assert.deepEqual(ctx.state().failed,[b,c])
+  await ctx.app.apply(both([b,c]))
+  assert.deepEqual(ctx.state().saved,both([a,b]))
+  assert.deepEqual(ctx.state().active,both([a,b]))
+  assert.deepEqual(ctx.state().failed,both([b,c]))
   ctx.host.allowed = () => { throw Error('宿主未就緒') }
-  await ctx.app.apply([b,c])
+  await ctx.app.apply(both([b,c]))
   ctx.app.detach(true)
   await ctx.app.open(ctx.deliver)
-  assert.deepEqual(ctx.state().saved,[b,c])
-  assert.deepEqual(ctx.state().failed,[b,c])
-  await ctx.app.apply([b,c])
-  assert.deepEqual(ctx.state().active,[a,b])
+  assert.deepEqual(ctx.state().saved,both([b,c]))
+  assert.deepEqual(ctx.state().failed,both([b,c]))
+  await ctx.app.apply(both([b,c]))
+  assert.deepEqual(ctx.state().active,both([a,b]))
   ctx.host.allowed = () => true
-  await ctx.app.apply([b,c])
-  assert.deepEqual(ctx.state().active,[b,c])
+  await ctx.app.apply(both([b,c]))
+  assert.deepEqual(ctx.state().active,both([b,c]))
   assert.equal(ctx.state().failed,undefined)
   assert.equal(writes,2)
 })
@@ -477,7 +478,7 @@ test('解除宿主限制後核對一次群列表，退群停止監看，新群�
   const state = ctx.state()
   assert.deepEqual(state.groups.map(g => g.id), [a, b, c])
   assert.equal(state.groups[0].absent, true)
-  assert.deepEqual(state.saved, [a, b])
+  assert.deepEqual(state.saved, both([a, b]))
   assert.deepEqual(state.watching, [b])
 })
 
@@ -673,6 +674,54 @@ test('兩類指令只接受追蹤群內他人發送、有 ID、完全相符的�
   assert.deepEqual(ctx.sent, [])
 })
 
+test('按群分別受理兩類指令，互換後仍保留聊天及判重，未啟用只監看', async t => {
+  const ctx = await replies(t, [guide])
+  const d = '300000'
+  ctx.host.groups = async () => [...sample, { id: d }]
+  await ctx.app.refresh()
+  const received = () => ctx.log.filter(r => r.kind === 'received').map(({ meta }) => [meta.group, meta.prefix])
+  const send = () => {
+    for (const group of [a,b,c,d]) {
+      ctx.ask(group, guide.command)
+      ctx.ask(group)
+    }
+  }
+  await ctx.app.apply({ replies: [a,c], codes: [b,c] })
+  assert.deepEqual(ctx.state().watching, [a,b,c])
+  send()
+  const first = [[a,'!'],[b,'-'],[c,'!'],[c,'-']]
+  assert.deepEqual(received(), first)
+  const history = ctx.state().chats
+  assert.deepEqual(Object.keys(history), [a,b,c])
+  for (const rows of Object.values(history)) assert.deepEqual(rows.map(row => row.text), [guide.command, '-A'])
+  await ctx.app.apply({ replies: [b,c], codes: [a,c] })
+  ctx.message(a,'2',{ text:'-A' })
+  ctx.message(b,'3',{ text:guide.command })
+  assert.deepEqual(ctx.state().chats, history)
+  send()
+  assert.deepEqual(received(), [...first,[a,'-'],[b,'!'],[c,'!'],[c,'-']])
+})
+
+test('只有套用成功才取消關閉的群及類型，重新勾選不補發，其餘仍按原順序及間隔回覆', async t => {
+  const ctx = await replies(t, [guide])
+  ctx.ask(c)
+  for (const group of [a,b]) {
+    ctx.ask(group, guide.command)
+    ctx.ask(group)
+  }
+  const change = { replies: [b,c], codes: [a,c] }
+  t.mock.method(ctx.services.config, 'save').mock.mockImplementationOnce(async () => { throw Error() })
+  await ctx.app.apply(change)
+  await ctx.tick(2000)
+  assert.equal(ctx.sent[1].lines[0].parts[0], guide.reply)
+  ctx.ask(a, guide.command)
+  await ctx.app.apply(change)
+  await ctx.app.apply(both([a,b,c]))
+  for (let i = 0; i < 4; ++i) await ctx.tick(2000)
+  assert.deepEqual(ctx.timeline(), [[c,0],[a,2000],[a,4000],[b,6000]])
+  assert.equal(ctx.sent.at(-1).lines[0].parts[0], guide.reply)
+})
+
 test('套用移除、退群及宿主排除只清該群，其餘群仍遵守原間隔', async t => {
   const ctx = await replies(t, [guide])
   for (const action of ['apply','leave','scope']) {
@@ -680,12 +729,12 @@ test('套用移除、退群及宿主排除只清該群，其餘群仍遵守原�
     ctx.ask(a)
     ctx.ask(a, guide.command)
     ctx.ask(b)
-    if (action === 'apply') await ctx.app.apply([b,c])
+    if (action === 'apply') await ctx.app.apply(both([b,c]))
     if (action === 'leave') { ctx.host.groups = async () => sample.filter(g => g.id !== a); await ctx.app.refresh() }
     if (action === 'scope') { ctx.blocked.add(a); ctx.receiver().scope() }
     ctx.blocked.clear()
     ctx.host.groups = async () => sample
-    await ctx.app.apply([a,b,c])
+    await ctx.app.apply(both([a,b,c]))
     await ctx.app.refresh()
     await ctx.tick(1999)
     assert.equal(ctx.sent.at(-1).group,c)
@@ -872,12 +921,16 @@ test('缺圖僅略過該規則。等候讀圖仍可合併兩個指令，從實�
 
 test('讀圖中取消追蹤、重載、斷線、換號或停用後，不發送晚到的舊回覆', async t => {
   const ctx = await replies(t)
-  for (const op of ['remove','reload','disconnect','switch','stop']) {
+  for (const op of ['remove','disable','reload','disconnect','switch','stop']) {
     const reading = Promise.withResolvers()
     await ctx.app.applyReplies([{ ...meeting, reply:op + '[圖片:集合.gif]' }])
     ctx.services.replies.render = () => reading.promise
     ctx.ask(a,meeting.command)
-    if (op === 'remove') { await ctx.app.apply([b,c]); await ctx.app.apply([a,b,c]) }
+    if (op === 'remove') { await ctx.app.apply(both([b,c])); await ctx.app.apply(both([a,b,c])) }
+    if (op === 'disable') {
+      await ctx.app.apply({ replies: [b,c], codes: [a,b,c] })
+      await ctx.app.apply(both([a,b,c]))
+    }
     if (op === 'reload') await ctx.app.applyReplies([meeting])
     if (op === 'disconnect') { await ctx.connect('1',false); await ctx.connect() }
     if (op === 'switch') { await ctx.connect('2'); await ctx.connect() }

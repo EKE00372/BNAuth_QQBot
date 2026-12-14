@@ -34,12 +34,13 @@ export function conversation(find: Find) {
     const changed = current !== menu.value
     current = menu.value
     const rows = state.chats[current] ?? []
-    const key = JSON.stringify([state.active.length > 0, rows])
+    const selected = state.active.replies.length > 0 || state.active.codes.length > 0
+    const key = JSON.stringify([selected, rows])
     if (!force && !changed && history === key) return
     if (changed) follow = true
     history = key
     const old = pane.scrollTop
-    const empty = current ? '尚無新訊息' : state.active.length ? '目前沒有可監看的群組' : '尚未選擇追蹤群組'
+    const empty = current ? '尚無新訊息' : selected ? '目前沒有可監看的群組' : '尚未選擇追蹤群組'
     if (rows.length) pane.replaceChildren(...rows.map(chatLine))
     else pane.replaceChildren(el('p', empty, 'empty'))
     pane.scrollTop = follow ? pane.scrollHeight : old

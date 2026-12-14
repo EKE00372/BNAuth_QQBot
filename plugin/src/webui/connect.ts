@@ -1,5 +1,5 @@
 import type { WebUIContext } from '@luckylillia-dev/plugin-sdk/webui'
-import type { Dashboard, Notice } from '../contracts.js'
+import type { Dashboard, GroupSelection, Notice } from '../contracts.js'
 
 type Packet = { revision: number; notice: Notice }
 
@@ -99,7 +99,7 @@ export function connect(ctx: WebUIContext): Dashboard {
     }
   }
 
-  async function action(route: string, input?: string[]) {
+  async function action(route: string, input?: GroupSelection) {
     dispatch(await call<Packet>(route, input))
   }
   function suspend() {
@@ -141,7 +141,7 @@ export function connect(ctx: WebUIContext): Dashboard {
       void start().catch(() => watch())
       return close
     },
-    apply: ids => action('apply', ids),
+    apply: selection => action('apply', selection),
     replyRules: () => call('rules'),
     images: () => call('images'),
     applyReplies: rules => call('replies', { rules }),

@@ -1,6 +1,6 @@
 import type { Coordinator, Services } from '../coordinator.js'
 import type { LogQuery, Notice } from '../contracts.js'
-import { groupIds } from './files.js'
+import { groupSelection } from './files.js'
 import { isReplyRuleList } from '../unattended/replies.js'
 
 export const prefix = '/api/bnauth-qqbot'
@@ -95,7 +95,7 @@ export class Page {
     if (this.stream !== channel) return refuse()
     try {
       switch (path) {
-        case prefix + '/apply': await this.app.apply(groupIds(input)); break
+        case prefix + '/apply': await this.app.apply(groupSelection(input)); break
         case prefix + '/rules': return reply(this.app.replyRules())
         case prefix + '/images': {
           const names = await this.services.replies.images()

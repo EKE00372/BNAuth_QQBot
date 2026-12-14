@@ -38,10 +38,12 @@ try {
       group: i < 10 ? '99999' : '100000', time: now - 10000 * i, source: '群組',
       stage: '接收', result: i === 5 ? '發送失敗' : '外掛已收到',
     }))
+    const initial = { replies: ['99999','100000'], codes: ['99999'] }
+    window.watching = selection => [...new Set([...selection.replies, ...selection.codes])]
     let notify
     const state = {
       version, updated: now, qq: 'online', loading: 'idle', groups,
-      saved: ['99999', '100000'], active: ['99999', '100000'], watching: ['100000', '99999'],
+      saved: initial, active: initial, watching: ['100000', '99999'],
       configError: '', pending: false, chats: { 99999: messages, 100000: [] },
       replies: { count: 0, pending: false, error: '', revision: 1 },
       table: { status: 'ready', path: 'D:\\Bot\\BNAuth_QQBot\\alias.json', last: { count: 15, time: now }, errors: [] },
@@ -58,11 +60,11 @@ try {
         window.send({})
         return () => { window.released = true }
       },
-      apply(ids) {
+      apply(selection) {
         window.send({ pending: true, failed: undefined })
         return new Promise(resolve => {
           window.finish = ok => {
-            window.send(ok ? { saved: ids, active: ids, watching: ids } : { failed: ids })
+            window.send(ok ? { saved: selection, active: selection, watching: watching(selection) } : { failed: selection })
             window.send({ pending: false })
             resolve()
           }
@@ -184,9 +186,16 @@ try {
   await $('#reply-dialog .close').click()
   await page.evaluate(() => send({ replies: { ...session.replies, error:'' } }))
   assert.equal(await $('#apply').isDisabled(), true)
-  await $('.group').first().click()
+  const repliesBox = $('.group input[name=replies]'), codesBox = $('.group input[name=codes]')
+  await $('.group .identity').first().click()
+  assert.equal(await $('#apply').isDisabled(), true)
+  await repliesBox.nth(1).uncheck()
+  await codesBox.nth(1).check()
+  assert.equal(await $('#amount').textContent(), '已選 2 / 5')
   assert.equal(await $('#apply').isEnabled(), true)
-  await $('.group').first().click()
+  await $('#cancel').click()
+  assert.equal(await codesBox.nth(1).isChecked(), false)
+  assert.equal(await repliesBox.nth(1).isChecked(), true)
   assert.equal(await $('#apply').isDisabled(), true)
   assert.equal(await $('#group').inputValue(), '99999')
   assert.equal(await $('.stamp time').first().textContent(), '18:33:23')
@@ -195,8 +204,16 @@ try {
   assert.deepEqual(await $('.group small').allTextContents(), ['99999','100000','200000','310002','450000'])
   assert.equal(await $('.entry').count(), 10)
   await $('.messages').evaluate(node => { node.scrollTop = 10 })
+  await codesBox.first().uncheck()
+  await $('#apply').click()
+  await page.evaluate(() => finish(true))
+  assert.deepEqual(await page.evaluate(() => session.active), { replies: ['99999','100000'], codes: [] })
+  assert.equal(await $('.messages').evaluate(node => node.scrollTop), 10)
+  await codesBox.first().check()
+  await $('#apply').click()
+  await page.evaluate(() => finish(true))
   await $('.search input').fill('開荒')
-  await $('.group:visible').click()
+  await $('.group:visible input[name=codes]').check()
   assert.equal(await $('#amount').textContent(), '已選 3 / 5')
   await $('.search input').clear()
   await page.evaluate(() => send({ loading: 'error' }))
@@ -205,18 +222,18 @@ try {
   await $('#apply').click()
   assert.equal(await $('#feedback').textContent(), '套用中')
   await $('#cancel').click()
-  await $('.group').first().click()
+  await repliesBox.first().click()
   assert.equal(await $('#apply').isDisabled(), true)
   await page.evaluate(() => finish(false))
   assert.equal(await $('#apply').textContent(), '套用')
   assert.equal(await $('.group input').first().isChecked(), false)
-  await $('.group').first().click()
+  await repliesBox.first().click()
   assert.equal(await $('#apply').textContent(), '重試')
   await $('#apply').click()
   await page.evaluate(() => finish(true))
   assert.equal(await $('#feedback').textContent(), '已生效')
   assert.equal(await $('#apply').isDisabled(), true)
-  await $('.group').nth(2).click()
+  await codesBox.nth(2).click()
   await page.evaluate(() => {
     // 套用回覆遺失，重新連線時服務端仍在處理。只看狀態確認結果。
     window.notice({ type: 'disconnected' })
@@ -226,8 +243,8 @@ try {
   await page.evaluate(() => {
     notice({ type: 'disconnected' })
     send({ pending: true })
-    const ids = ['99999', '100000']
-    send({ pending: false, saved: ids, active: ids, watching: ids })
+    const selection = { replies: ['99999','100000'], codes: ['99999'] }
+    send({ pending: false, saved: selection, active: selection, watching: watching(selection) })
   })
   assert.equal(await $('#apply').isDisabled(), true)
   assert.equal(await $('#feedback').textContent(), '已生效')
@@ -332,7 +349,7 @@ try {
   assert.equal(await $('.events').textContent(), '日誌讀取失敗')
   await page.evaluate(() => send({
     qq: 'offline', configError: '設定檔損毀，請修復。',
-    groups: [], saved: [], active: [], watching: [], chats: {},
+    groups: [], saved: { replies: [], codes: [] }, active: { replies: [], codes: [] }, watching: [], chats: {},
   }))
   assert.equal(await $('#groups-state').textContent(), '尚未連線')
   assert.equal(await $('.messages').textContent(), '尚未選擇追蹤群組')
@@ -363,23 +380,24 @@ try {
   await page.evaluate(() => { window.readFailure = false })
   await mount()
   const checked = () => $('.group:has(input:checked) small').allTextContents()
-  await $('.group').first().click()
+  await repliesBox.first().uncheck()
+  await codesBox.first().uncheck()
   await $('#apply').click()
   await page.evaluate(() => { unmount(); openDashboard(); finish(true) })
   assert.deepEqual(await checked(), ['100000'])
   assert.equal(await $('#group').inputValue(), '100000')
 
   // 新清單已寫入，但套用失敗。重開及取消編輯都以仍生效的清單為準。
-  await $('.group').nth(2).click()
+  await codesBox.nth(2).click()
   await $('#apply').click()
   await page.evaluate(() => { unmount(); openDashboard() })
   assert.equal(await $('#feedback').textContent(), '套用中')
   assert.equal(await $('.group input').first().isDisabled(), true)
-  await page.evaluate(() => { send({ saved: ['100000', '200000'] }); finish(false) })
+  await page.evaluate(() => { send({ saved: { replies: ['100000'], codes: ['200000'] } }); finish(false) })
   assert.deepEqual(await checked(), ['100000'])
   await page.evaluate(() => { unmount(); openDashboard() })
   assert.deepEqual(await checked(), ['100000'])
-  await $('.group').nth(2).click()
+  await codesBox.nth(2).click()
   assert.equal(await $('#apply').textContent(), '重試')
   await $('#cancel').click()
   assert.deepEqual(await checked(), ['100000'])
@@ -445,7 +463,8 @@ try {
         }
         if (route === 'apply') {
           saves++
-          state.active = state.watching = state.saved = JSON.parse(body)
+          state.active = state.saved = JSON.parse(body)
+          state.watching = watching(state.active)
           await delayed.promise
         }
         if (route === 'logs') {
@@ -457,7 +476,7 @@ try {
     })
     window.unmount = qqbot.mount(document.querySelector('#root'), api)
   })
-  await $('.group').nth(2).click()
+  await codesBox.nth(2).click()
   await $('#apply').click()
   await page.evaluate(() => restore())
   await page.evaluate(() => releaseOld())

@@ -72,7 +72,9 @@ test('SDK 載入入口，後台單開、重連、離開、重開及實例間讀�
     return { reader, state: data.notice.state }
   }
   const { reader, state } = await read(first)
-  assert.deepEqual(state.active, [])
+  const empty = { replies: [], codes: [] }
+  const groups = { replies: ['2','10'], codes: ['2'] }
+  assert.deepEqual(state.active, empty)
   assert.equal(state.qq,'offline')
   for (const route of ['watch','apply','refresh','groups','reload','logs','rules','images','replies','close']) {
     assert.equal((await request(other,route,[])).status,409)
@@ -88,24 +90,24 @@ test('SDK 載入入口，後台單開、重連、離開、重開及實例間讀�
   assert.equal((await readdir(dir)).includes('replies.json'), false)
   assert.deepEqual(await field('replies', { rules }), [])
   assert.deepEqual(await field('rules', null), [{ ...rules[0], command: '!集合' }])
-  assert.equal((await request(first,'apply',['10','2'])).status,200)
+  assert.equal((await request(first,'apply',{ replies:['10','2'], codes:['2'] })).status,200)
   await reader.cancel()
   assert.equal((await request(other,'watch')).status,409)
-  assert.deepEqual((await read(first)).state.saved,['2','10'])
+  assert.deepEqual((await read(first)).state.saved,groups)
   await request(first,'close')
-  assert.deepEqual((await read(other)).state.active,['2','10'])
-  assert.equal((await request(first,'apply',[])).status,409)
+  assert.deepEqual((await read(other)).state.active,groups)
+  assert.equal((await request(first,'apply',empty)).status,409)
   await stops.pop()()
   assert.equal((await request(other,'logs',{})).status,404)
   await plugin.apply(ctx)
   const reopened = (await read(first)).state
-  assert.deepEqual(reopened.saved,['2','10'])
+  assert.deepEqual(reopened.saved,groups)
   assert.equal(reopened.replies.count, 1)
   assert.equal((await field('rules', null))[0].reply, rules[0].reply)
   assert.deepEqual(await field('replies', { rules: [] }), [])
-  assert.equal((await request(first,'apply',[])).status,200)
+  assert.equal((await request(first,'apply',empty)).status,200)
   await stops.pop()()
-  assert.equal(await readFile(join(dir,'config.json'),'utf8'),'[]')
+  assert.equal(await readFile(join(dir,'config.json'),'utf8'),JSON.stringify(empty))
   assert.equal(await readFile(join(dir,'replies.json'),'utf8'),'[]')
   const files = await readdir(join(dir,'logs'))
   assert.equal(files.length,1)

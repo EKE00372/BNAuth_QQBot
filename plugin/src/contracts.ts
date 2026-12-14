@@ -2,6 +2,18 @@ export const botTitle = 'BNAuth QQBot'
 export const compareIds = new Intl.Collator('en', { numeric: true }).compare
 export const chatLimit = 20
 
+export interface GroupSelection { replies: string[]; codes: string[] }
+
+export function selectedIds({ replies, codes }: GroupSelection) {
+  return [...new Set([...replies, ...codes])].sort(compareIds)
+}
+
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i])
+
+export function sameSelection(a: GroupSelection, b: GroupSelection) {
+  return sameIds(a.replies, b.replies) && sameIds(a.codes, b.codes)
+}
+
 export interface Group { id: string; name?: string; avatar?: string }
 export interface GroupRow extends Group { restricted: boolean; absent: boolean }
 export interface Chat { time: number; nickname: string; text: string; seq: number }
@@ -45,8 +57,8 @@ export interface Snapshot {
   version: string; updated: number
   qq: 'offline'|'online'|'disconnected'
   loading: 'idle'|'loading'|'error'
-  groups: GroupRow[]; saved: string[]; active: string[]; watching: string[]
-  configError: string; pending: boolean; failed?: string[]
+  groups: GroupRow[]; saved: GroupSelection; active: GroupSelection; watching: string[]
+  configError: string; pending: boolean; failed?: GroupSelection
   chats: Record<string, Chat[]>; table: TableState; replies: ReplyState
   logError: boolean; unsaved: LogEntry[]; logRevision: number
 }
@@ -56,7 +68,7 @@ export type Notice =
   | {type:'disconnected'|'occupied'}
 export interface Dashboard {
   subscribe(fn: (event: Notice) => void): () => void
-  apply(ids: string[]): Promise<void>
+  apply(selection: GroupSelection): Promise<void>
   replyRules(): Promise<ReplyRule[]>
   images(): Promise<string[]>
   applyReplies(rules: ReplyRule[]): Promise<ReplyIssue[]>

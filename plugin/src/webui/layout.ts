@@ -43,7 +43,10 @@ export const layout = `
   <div class="layout">
     <section class="groups" aria-labelledby="groups">
       <div class="banner"><h2 id="groups"><svg class="i"><use href="#users"/></svg>追蹤群組</h2><span id="amount" aria-live="polite">已選 0 / 0</span></div>
-      <label class="search"><svg class="i"><use href="#search-icon"/></svg><input type="search" aria-label="搜尋群名或群號" placeholder="搜尋群名或群號" autocomplete="off"></label>
+      <div class="controls">
+        <label class="search"><svg class="i"><use href="#search-icon"/></svg><input type="search" aria-label="搜尋群名或群號" placeholder="搜尋群名或群號" autocomplete="off"></label>
+        <span title="自動回覆">回覆</span><span title="自動發碼">發碼</span>
+      </div>
       <p id="groups-state" role="status"></p>
       <button type="button" id="retry-list" hidden><svg class="i"><use href="#reload-icon"/></svg><span>載入失敗，請重試。</span></button>
       <div class="list" role="group" aria-label="追蹤群組，可多選">

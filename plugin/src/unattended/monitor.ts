@@ -1,6 +1,6 @@
-import type { Chat, Connection, Group, GroupRow, Incoming, Snapshot } from '../contracts.js'
+import type { Chat, Connection, Group, GroupRow, GroupSelection, Incoming, Prefix, Snapshot } from '../contracts.js'
 
-import { chatLimit, compareIds } from '../contracts.js'
+import { chatLimit, compareIds, selectedIds } from '../contracts.js'
 
 export class Monitor {
   private joined?: Map<string, Group>
@@ -10,7 +10,7 @@ export class Monitor {
   private seq = 0
   private current: Connection = { account: '', online: false }
   private connected = false
-  active: string[] = []
+  active: GroupSelection = { replies: [], codes: [] }
   watching: string[] = []
   loading: Snapshot['loading'] = 'idle'
   get account() { return this.current.account }
@@ -36,20 +36,20 @@ export class Monitor {
   membership(group: string) { return this.loading === 'idle' ? this.joined?.has(group) : undefined }
 
   // 先計算完整的新清單。若宿主範圍查詢失敗，舊清單與暫存維持原狀。
-  reconcile(allowed: (id: string) => boolean, saved: string[], active = this.active) {
-    const ids = new Set([...(this.joined?.keys() ?? []), ...active, ...saved])
+  reconcile(allowed: (id: string) => boolean, saved: GroupSelection, active = this.active) {
+    const selected = selectedIds(active)
+    const ids = new Set([...(this.joined?.keys() ?? []), ...selected, ...saved.replies, ...saved.codes])
     const blocked = new Set([...ids].filter(id => !allowed(id)))
-    const watching = active.filter(id => !blocked.has(id) && this.joined?.has(id))
-    const removed = this.watching.filter(id => !watching.includes(id))
-    for (const id of removed) this.histories.delete(id)
+    const watching = selected.filter(id => !blocked.has(id) && this.joined?.has(id))
+    for (const id of this.watching) if (!watching.includes(id)) this.histories.delete(id)
     this.blocked = blocked
     this.watching = watching
     this.active = active
-    return removed
   }
 
-  rows(saved: string[]): GroupRow[] {
-    const ids = [...new Set([...(this.joined?.keys() ?? []), ...this.active, ...saved])].sort(compareIds)
+  rows(saved: GroupSelection): GroupRow[] {
+    const ids = [...new Set([...(this.joined?.keys() ?? []),
+      ...this.active.replies, ...this.active.codes, ...saved.replies, ...saved.codes])].sort(compareIds)
     return ids.map(id => ({
       ...(this.joined?.get(id) ?? { id }), restricted: this.blocked.has(id),
       absent: !!this.joined && !this.joined.has(id)
@@ -57,6 +57,10 @@ export class Monitor {
   }
 
   watches(group: string) { return this.online && this.watching.includes(group) }
+
+  enabled(group: string, prefix: Prefix) {
+    return (prefix === '!' ? this.active.replies : this.active.codes).includes(group)
+  }
 
   receive(event: Incoming): Chat | undefined {
     const { id, group, account, time, text, nickname } = event

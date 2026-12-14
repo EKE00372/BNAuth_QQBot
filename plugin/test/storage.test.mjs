@@ -12,14 +12,29 @@ const a = '99999', b = '100000', c = '200000'
 const guide = { command: '測試', secondCommand: '测试', reply: '  https://xxxx.com 🌟\n12.2PTR 測試指南  ' }
 const meeting = { command: '!Go', reply: '集合' }
 
-// 兩種清單走同一套保存流程，各自驗證群號排序、指令補前綴及欄位格式。
-for (const { file, Store, input, saved, invalid, damaged } of [
+test('舊選群套用兩欄，重開及未變更不重寫，任一欄變更才保存新格式', async t => {
+  const root = await sandbox(t)
+  const path = join(root, 'config.json')
+  const original = JSON.stringify([b,a])
+  await fs.writeFile(path, original)
+  const store = new ConfigStore(root)
+  const old = { replies: [a,b], codes: [a,b] }
+  assert.deepEqual(await store.read(), old)
+  await store.save(old)
+  assert.equal(await fs.readFile(path, 'utf8'), original)
+  const next = { ...old, codes: [a] }
+  await store.save(next)
+  assert.deepEqual(await new ConfigStore(root).read(), next)
+})
+
+for (const { file, Store, input, saved, invalid, damaged, empty, next } of [
   {
-    file: 'config.json', Store: ConfigStore, input: [b, a], saved: [a, b],
-    invalid: ['[1]', '[""]', '["123 "]', '["12a"]'], damaged: /設定檔損毀/,
+    file: 'config.json', Store: ConfigStore, input: { replies: [b,a,b], codes: [a] },
+    saved: { replies: [a,b], codes: [a] }, next: { replies: [a], codes: [b] }, empty: { replies: [], codes: [] },
+    invalid: ['[1]', '[""]', '["123 "]', '["12a"]', '{"codes":[]}', '{"replies":["1"],"codes":[2]}'], damaged: /設定檔損毀/,
   },
   {
-    file: 'replies.json', Store: ReplyStore, input: [guide, meeting],
+    file: 'replies.json', Store: ReplyStore, input: [guide, meeting], empty: [], next: [meeting],
     saved: [{ ...guide, command: '!測試', secondCommand: '!测试' }, meeting], damaged: /自動回覆檔損毀/,
     invalid: ['[null]', '[{"command":1,"reply":""}]',
       JSON.stringify([{ ...guide, secondCommand: 1 }]), JSON.stringify([meeting, { ...guide, secondCommand: 'Go' }]),
@@ -30,8 +45,8 @@ for (const { file, Store, input, saved, invalid, damaged } of [
     const root = await sandbox(t)
     const path = join(root, file)
     const store = new Store(root)
-    assert.deepEqual(await store.read(), [])
-    await store.save([])
+    assert.deepEqual(await store.read(), empty)
+    await store.save(empty)
     assert.deepEqual(await fs.readdir(root), [])
     const writing = store.save(input)
     assert.deepEqual(await store.read(), saved)
@@ -43,9 +58,9 @@ for (const { file, Store, input, saved, invalid, damaged } of [
     assert.deepEqual(await reopened.read(), saved)
     await reopened.save(saved)
     assert.equal(await fs.readFile(path, 'utf8'), manual)
-    await reopened.save([])
-    assert.equal(await fs.readFile(path, 'utf8'), '[]')
-    assert.deepEqual(await new Store(root).read(), [])
+    await reopened.save(empty)
+    assert.equal(await fs.readFile(path, 'utf8'), JSON.stringify(empty))
+    assert.deepEqual(await new Store(root).read(), empty)
   })
 
   test(file + ' 損毀或讀取失敗時保留原檔，修復後重新讀取', async t => {
@@ -70,7 +85,6 @@ for (const { file, Store, input, saved, invalid, damaged } of [
     const root = await sandbox(t)
     const store = new Store(root)
     await store.save(input)
-    const next = saved.slice(1)
     const blocked = t.mock.method(fs, 'rename', async () => { throw Error('locked') })
     await assert.rejects(store.save(next), /套用失敗，請重試。/)
     assert.deepEqual(await store.read(), saved)

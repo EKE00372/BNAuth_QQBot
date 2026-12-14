@@ -1,5 +1,6 @@
-import type { Connection, Host, Incoming, LogEntry, LogMeta, LogQuery, Membership, Notice, Prefix,
+import type { Connection, GroupSelection, Host, Incoming, LogEntry, LogMeta, LogQuery, Membership, Notice, Prefix,
   ReplyIssue, ReplyLine, ReplyPart, ReplyRule, SendResult, Snapshot } from './contracts.js'
+import { sameSelection } from './contracts.js'
 import { Batches, countdown, isRequest, type Batch } from './unattended/batches.js'
 import { ReplyTable, sameRules } from './unattended/replies.js'
 import { Monitor } from './unattended/monitor.js'
@@ -11,7 +12,11 @@ type Event = 'stop' | 'connected' | 'online' | 'offline' | 'saved' | 'saveFailed
 
 export interface Services {
   version: string
-  config: { read(): Promise<string[]>; save(ids: string[]): Promise<string[]>; idle(): Promise<void> }
+  config: {
+    read(): Promise<GroupSelection>
+    save(selection: GroupSelection): Promise<GroupSelection>
+    idle(): Promise<void>
+  }
   replies: {
     read(): Promise<ReplyRule[]>
     save(rules: ReplyRule[]): Promise<ReplyIssue[]>
@@ -29,8 +34,6 @@ export interface Services {
   readTable(): Promise<string>
 }
 
-const equal = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i])
-
 export class Coordinator {
   private readonly monitor = new Monitor()
   private readonly table: Table
@@ -44,8 +47,8 @@ export class Coordinator {
   private view?: (event: Notice) => void
   private background = false
   private generation = 0
-  private saved: string[] = []
-  private failed?: string[]
+  private saved: GroupSelection = { replies: [], codes: [] }
+  private failed?: GroupSelection
   private configError = ''
   private pending = false
   private closed = false
@@ -82,10 +85,10 @@ export class Coordinator {
     this.publish()
   }
 
-  private reconcile(next?: string[]) {
-    const removed = this.monitor.reconcile(id => this.host.allowed(id), this.saved, next)
-    for (const group of removed) this.batches.remove(group)
-    if (removed.length) this.dispatch()
+  private reconcile(next?: GroupSelection) {
+    this.monitor.reconcile(id => this.host.allowed(id), this.saved, next)
+    this.batches.cancel(({ group, prefix }) => !this.monitor.watches(group) || !this.monitor.enabled(group, prefix))
+    this.dispatch()
   }
 
   private connection(info: Connection) {
@@ -138,6 +141,7 @@ export class Coordinator {
     if (!this.background) this.view?.({ type: 'live', group: event.group, chat, cached: !!event.id, updated: Date.now() })
     if (!isRequest(event)) return
     const prefix = event.text[0] as Prefix
+    if (!this.monitor.enabled(event.group, prefix)) return
     const command = prefix === '!' ? this.replies.resolve(event.text) : this.table.has(event.text) && event.text
     if (!command) return
     const received = Date.now()
@@ -147,7 +151,7 @@ export class Coordinator {
   }
 
   private cancelQueue(prefix?: Prefix) {
-    this.batches.clear(prefix)
+    this.batches.cancel(batch => !prefix || batch.prefix === prefix)
     this.dispatch()
   }
 
@@ -263,7 +267,7 @@ export class Coordinator {
     this.background = hidden
     if (!restoring) await this.verify()
     if (this.closed || this.generation !== opening || !current()) return
-    if (!this.pending && !equal(this.saved, this.monitor.active)) this.failed = this.saved
+    if (!this.pending && !sameSelection(this.saved, this.monitor.active)) this.failed = this.saved
     this.view = deliver
     this.publish()
   }
@@ -274,25 +278,25 @@ export class Coordinator {
     if (release) this.background = false
   }
 
-  async apply(ids: string[]) {
+  async apply(selection: GroupSelection) {
     if (this.closed || this.configError || this.pending) return
-    const storedAlready = equal(ids, this.saved)
-    if (storedAlready && equal(ids, this.monitor.active) && !(this.failed && equal(ids, this.failed))) return
+    const storedAlready = sameSelection(selection, this.saved)
+    if (storedAlready && sameSelection(selection, this.monitor.active) && !(this.failed && sameSelection(selection, this.failed))) return
     this.pending = true
     this.failed = undefined
     this.publish()
     let saved = false
     try {
-      const stored = storedAlready ? await this.services.config.read() : await this.services.config.save(ids)
+      const stored = storedAlready ? await this.services.config.read() : await this.services.config.save(selection)
       if (this.closed) return
       this.saved = stored
-      if (!equal(stored, ids)) throw Error('設定已變更')
+      if (!sameSelection(stored, selection)) throw Error('設定已變更')
       saved = true
       this.reconcile(stored)
       await this.record('saved')
     } catch (error) {
       if (this.closed) return
-      this.failed = ids
+      this.failed = selection
       const reason = (error as Error).message
       if (!saved && reason.startsWith('設定檔')) this.configError = reason
       await this.record(saved ? 'applyFailed' : 'saveFailed')
