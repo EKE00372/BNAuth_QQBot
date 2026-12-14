@@ -46,6 +46,7 @@ export function journal(find: Find, api: Dashboard) {
   let revision = 0
   let disposed = false
   let scheduled: number | undefined
+  let reading: Promise<unknown> | undefined
 
   function panel(full: boolean) {
     const root = full ? 'dialog ' : '.activity '
@@ -60,6 +61,7 @@ export function journal(find: Find, api: Dashboard) {
     clear.append(icon('x'))
     date.after(clear)
     let request = 0
+    let queued: 'reset' | 'keep' | undefined
     let rows: LogEntry[] = []
     let error = false
     let timer: number | undefined
@@ -107,10 +109,28 @@ export function journal(find: Find, api: Dashboard) {
       return api.logs(query)
     }
 
-    async function refresh(reset = false, shared?: Promise<LogEntry[]>) {
+    function invalidate() {
+      ++request
+      queued = undefined
       window.clearTimeout(timer)
-      if (disposed || !online || state.logError || (full && !dialog.open)) return
-      const id = ++request
+      timer = undefined
+    }
+
+    function change() {
+      invalidate()
+      queued = 'reset'
+      void flush()
+    }
+
+    function queueUpdate() {
+      if (timer === undefined) queued ??= 'keep'
+    }
+
+    async function refresh(shared?: Promise<LogEntry[]>) {
+      if (!queued) return
+      const reset = queued === 'reset'
+      queued = undefined
+      const id = request
       try {
         const result = await (shared ?? read())
         if (disposed || id !== request) return
@@ -130,15 +150,13 @@ export function journal(find: Find, api: Dashboard) {
       banner.hidden = !state.logError
       find(root + '.write-error small').textContent = '未寫入 ' + state.unsaved.length + ' 筆'
       if (disabled) {
-        ++request
-        window.clearTimeout(timer)
+        invalidate()
         if (state.logError && (!full || dialog.open)) draw(!keep)
       }
     }
 
     function cancel() {
-      ++request
-      window.clearTimeout(timer)
+      invalidate()
       if (full) {
         rows = []
         target.replaceChildren()
@@ -146,34 +164,45 @@ export function journal(find: Find, api: Dashboard) {
     }
 
     if (full) search.oninput = () => {
-      ++request
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => { void refresh(true) }, 160)
+      invalidate()
+      timer = window.setTimeout(change, 160)
     }
-    scope.onchange = () => { void refresh(true) }
+    scope.onchange = change
     date.onchange = () => {
       date.classList.toggle('filtered', !!date.value)
-      void refresh(true)
+      change()
     }
     clear.onclick = event => {
       event.preventDefault()
       date.value = ''
       date.classList.remove('filtered')
-      void refresh(true)
+      change()
     }
-    return { scope, date, update, read, refresh, cancel }
+    return { scope, date, update, read, refresh, cancel, change, queueUpdate, get pending() { return !!queued } }
   }
 
   const recent = panel(false)
   const archive = panel(true)
-  function refreshLogs() {
-    scheduled = undefined
-    // 相同條件只讀一次，兩欄各自處理關閉、切換條件及晚到的結果。
-    const same = dialog.open && !search.value.trim()
+  // 後端讀寫共用佇列。查詢完成後才讀取兩欄最新條件，相同時只查一次。
+  async function flush() {
+    if (reading || disposed || !online || state.logError) return
+    const full = dialog.open && archive.pending
+    if (!recent.pending && !full) return
+    const same = recent.pending && full && !search.value.trim()
       && archive.scope.value === recent.scope.value && archive.date.value === recent.date.value
     const shared = same ? archive.read() : undefined
-    void recent.refresh(false, shared)
-    if (dialog.open) void archive.refresh(false, shared)
+    const batch = reading = Promise.all([recent.refresh(shared), full && archive.refresh(shared)])
+    await batch
+    if (reading !== batch) return
+    reading = undefined
+    void flush()
+  }
+
+  function refreshLogs() {
+    scheduled = undefined
+    recent.queueUpdate()
+    if (dialog.open) archive.queueUpdate()
+    void flush()
   }
 
   all.onclick = () => {
@@ -182,7 +211,7 @@ export function journal(find: Find, api: Dashboard) {
     archive.date.value = recent.date.value
     archive.date.classList.toggle('filtered', !!archive.date.value)
     dialog.showModal()
-    void archive.refresh(true)
+    archive.change()
   }
   find('#close').onclick = () => dialog.close()
   dialog.onclose = archive.cancel
@@ -217,6 +246,7 @@ export function journal(find: Find, api: Dashboard) {
       all.disabled = search.disabled = !connected || state.logError
       recent.update(keep)
       archive.update(keep)
+      if (!connected) reading = undefined
       if (!all.disabled) {
         void refreshGroups(revision)
         refreshLogs()

@@ -72,6 +72,7 @@ try {
       async logGroups() { ++window.groupReads; return ['99999', '100000'] },
       async logs(query) {
         window.logReads.push(query)
+        if (query.full && window.slowSearch) await window.slowSearch.promise
         if (window.readFailure) throw new Error()
         const rows = logs.filter(row => (!query.group || row.group === query.group)
           && (!query.from || row.time >= query.from && row.time <= query.to)
@@ -180,6 +181,38 @@ try {
   assert.deepEqual(await page.evaluate(() => logReads.map(q => q.search)), [undefined, '發送失敗'])
   assert.equal(await $('.entry').count(), 10)
   assert.equal(await $('tbody tr').count(), 0)
+  // 慢查詢期間連續改條件，僅補查最後一次。群名不參與日誌搜尋。
+  const delaySearch = () => page.evaluate(() => {
+    window.logReads = []
+    window.slowSearch = Promise.withResolvers()
+  })
+  const releaseSearch = () => page.evaluate(() => {
+    slowSearch.resolve()
+    window.slowSearch = undefined
+  })
+  await delaySearch()
+  await $('#search').fill('遠征')
+  await page.waitForFunction(() => logReads.length)
+  await $('dialog .scope').selectOption('99999')
+  await $('dialog .scope').selectOption('100000')
+  await $('#search').fill('100000')
+  await page.waitForTimeout(200)
+  await releaseSearch()
+  await $('tbody tr').first().waitFor()
+  assert.deepEqual(await page.evaluate(() => logReads.map(q => q.search)), ['遠征', '100000'])
+  assert.equal(await $('tbody tr').count(), 12)
+  await $('#search').fill('遠征')
+  await $('#none').waitFor()
+
+  await delaySearch()
+  await $('#search').fill('100000')
+  await page.waitForFunction(() => logReads.length)
+  await $('dialog .scope').selectOption('99999')
+  await $('#close').click()
+  await releaseSearch()
+  assert.equal(await page.evaluate(() => logReads.length), 1)
+  assert.equal(await $('tbody tr').count(), 0)
+  await $('#all').click()
   await $('#search').fill('外掛已收到')
   await $('tbody tr').first().waitFor()
   await page.evaluate(() => send({
