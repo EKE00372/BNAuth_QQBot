@@ -6,7 +6,7 @@ import { ReplyStore } from '../lib/bot/files.js'
 import { validateRules } from '../lib/unattended/replies.js'
 import { sandbox, animatedGif } from './fixtures/files.mjs'
 
-const rule = (command, reply = '集合') => ({ command, reply })
+const rule = (command, reply = '集合') => ({ command, reply, enabled: true })
 
 test('自動補 !，區分大小寫，重複、空白及無效圖片標記提示對應欄位', () => {
   const issues = validateRules([rule('go'), rule('!Go'), rule('!go'), rule('!'), rule('', '\n　')])
@@ -59,6 +59,12 @@ test('圖文交錯及純圖片保留原檔和順序，缺圖阻止套用，同�
   await fs.unlink(file)
   assert.deepEqual(await store.read(), rules)
   await assert.rejects(store.render('頭' + only + '尾'))
+  const disabled = [{ ...rules[1], enabled: false }]
+  const scan = t.mock.method(store, 'images')
+  assert.deepEqual(await store.save(disabled), [])
+  assert.equal(scan.mock.callCount(), 0)
+  assert.deepEqual(await store.save(rules), [issue])
+  assert.deepEqual(await store.read(), disabled)
 })
 
 test('images 連接至其他目錄時不列出或送出外部檔案', async t => {

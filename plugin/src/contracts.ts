@@ -24,7 +24,7 @@ export interface Incoming {
 export type Prefix = '-' | '!'
 export type ReplyPart = string | { bytes: Uint8Array; mime: string }
 export interface ReplyLine { parts: ReplyPart[]; people: string[] }
-export interface ReplyRule { command: string; secondCommand?: string; reply: string }
+export interface ReplyRule { command: string; secondCommand?: string; reply: string; enabled?: boolean }
 export interface ReplyIssue { index: number; field: keyof ReplyRule; message: string }
 export interface ReplyState { count: number; error: string; pending: boolean; revision: number }
 export type SendResult = 'accepted' | 'failed' | 'unknown'

@@ -10,7 +10,7 @@ import { sandbox } from './fixtures/files.mjs'
 
 const a = '99999', b = '100000', c = '200000'
 const guide = { command: '測試', secondCommand: '测试', reply: '  https://xxxx.com 🌟\n12.2PTR 測試指南  ' }
-const meeting = { command: '!Go', reply: '集合' }
+const meeting = { command: '!Go', reply: '集合', enabled: true }
 
 test('舊選群套用兩欄，重開及未變更不重寫，任一欄變更才保存新格式', async t => {
   const root = await sandbox(t)
@@ -35,8 +35,9 @@ for (const { file, Store, input, saved, invalid, damaged, empty, next } of [
   },
   {
     file: 'replies.json', Store: ReplyStore, input: [guide, meeting], empty: [], next: [meeting],
-    saved: [{ ...guide, command: '!測試', secondCommand: '!测试' }, meeting], damaged: /自動回覆檔損毀/,
+    saved: [{ ...guide, enabled: true, command: '!測試', secondCommand: '!测试' }, meeting], damaged: /自動回覆檔損毀/,
     invalid: ['[null]', '[{"command":1,"reply":""}]',
+      JSON.stringify([{ ...guide, enabled: 'false' }]),
       JSON.stringify([{ ...guide, secondCommand: 1 }]), JSON.stringify([meeting, { ...guide, secondCommand: 'Go' }]),
       JSON.stringify([{ ...guide, reply: '  ' }])],
   },
@@ -101,7 +102,7 @@ for (const { file, Store, input, saved, invalid, damaged, empty, next } of [
 test('舊版單指令可直接增刪第二指令，重複或含空白時只提示相關欄位且不寫檔', async t => {
   const root = await sandbox(t)
   const path = join(root, 'replies.json')
-  const original = JSON.stringify([meeting], null, 2)
+  const original = JSON.stringify([{ command: meeting.command, reply: meeting.reply }], null, 2)
   await fs.writeFile(path, original)
   const store = new ReplyStore(root)
   assert.deepEqual(await store.read(), [meeting])
@@ -109,7 +110,7 @@ test('舊版單指令可直接增刪第二指令，重複或含空白時只提�
   await store.save([empty])
   const fields = async rules => (await store.save(rules)).map(({ index, field }) => [index, field])
   assert.deepEqual(await fields([{ ...meeting, secondCommand: 'Go' }]), [[0, 'command'], [0, 'secondCommand']])
-  assert.deepEqual(await fields([{ ...guide, secondCommand: 'Go' }, meeting]), [[0, 'secondCommand'], [1, 'command']])
+  assert.deepEqual(await fields([{ ...guide, secondCommand: 'Go', enabled: false }, meeting]), [[0, 'secondCommand'], [1, 'command']])
   assert.deepEqual(await fields([{ ...meeting, secondCommand: 'A B' }]), [[0, 'secondCommand']])
   assert.equal(await fs.readFile(path, 'utf8'), original)
   await store.save([{ ...meeting, secondCommand: 'go' }])

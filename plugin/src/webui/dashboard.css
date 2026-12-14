@@ -413,38 +413,57 @@ tr.separator td { padding-block: 5px; background: #f4f4f9; color: var(--dim); fo
   .table .summary { grid-column: 1/-1 }
 }
 
-#reply-dialog { --inset: 24px; width: 800px; height: min(540px,85dvh) }
-#reply-dialog .banner { margin-inline: var(--inset) }
-.rule-head,.rule { display: grid; grid-template-columns: max(130px,22%) minmax(0,1fr) 94px; gap: 16px; padding: 12px; align-items: center }
-.rule-head { background: #f6f6fa; padding-block: 9px; margin-inline: var(--inset); border-radius: 9px; font-size: 13px; color: var(--muted); font-weight: 600 }
-.rule-head span:last-child { text-align: center }
-#rule-list { overflow: auto; flex: 1; margin-inline: var(--inset); scrollbar-width: thin }
-.rule { border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+#reply-dialog { --inset: 20px; --columns: 42px minmax(210px,28%) minmax(0,1fr) 96px; width: min(1040px,calc(100vw - 40px)); max-height: 85dvh; border-radius: 18px }
+#reply-dialog .banner { margin-inline: var(--inset); min-height: 56px; gap: 12px }
+#enabled-count { margin-right: auto; background: var(--soft); color: var(--accent); border-radius: 20px; font-weight: 600; font-size: 12px; padding: 3px 9px }
+#enabled-count:empty { display: none }
+.rule-head,.rule { display: grid; grid-template-columns: var(--columns); gap: 12px; padding: 5px 8px; align-items: center; font-size: 13px }
+.rule-head { flex: none; background: #f6f6fa; padding-block: 7px; margin-inline: var(--inset); border-radius: 9px; color: var(--muted); font-weight: 600 }
+.rule-head>span:first-child,.rule-head>span:last-child { text-align: center }
+#rule-list { overflow: auto; min-height: 0; margin-inline: var(--inset); scrollbar-width: thin }
+.rule { min-height: 43px; line-height: 1.45; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
 .rule:last-child { border: 0 }
-.rule.editing { background: #fff8fa; align-items: start }
+.rule.editing { padding-block: 8px; background: #fff8fa; align-items: start }
+.rule:not(.editing):hover { background: #fafafd }
+.rule:not(.editing):has(.enable input:not(:checked)) :is(.commands,.reply) { color: #6c7287 }
+.rule .enable { height: 32px }
+.enable .i { width: 20px; height: 20px; border-radius: 5px }
+.commands { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; align-items: start }
 .rule .commands { font-weight: 600; color: #514165 }
-.rule.editing .secondCommand { margin-top: 7px }
+.rule-head .commands span,.rule-head>span:nth-child(3),.rule:not(.editing) .commands>div,.rule:not(.editing) .reply { padding-inline: 7px }
+.commands>div:only-child { grid-column: 1/-1 }
 .rule .reply { white-space: pre-wrap }
-.rule input,.rule textarea { display: block; width: 100%; min-height: 36px; border: 1px solid #dcddec; border-radius: 9px; background: #fff; color: var(--ink); padding: 7px 9px; resize: vertical; font-weight: 400 }
-.rule textarea { min-height: 80px }
+.rule:not(.editing) .reply:not(:has(.rule-error)) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.commands input,.rule textarea { display: block; width: 100%; min-height: 32px; line-height: 18px; border: 1px solid #dcddec; border-radius: 7px; background: #fff; color: var(--ink); padding: 6px 7px; font-weight: 400 }
+.commands input::placeholder,.rule textarea::placeholder { color: #85879a }
+.rule textarea { min-height: 64px; height: 64px; resize: vertical }
 .rule [aria-invalid] { border-color: var(--red); outline-color: var(--red) }
 .rule-error { font-size: 12px; padding-top: 4px; font-weight: 500 }
-.rule-tools,.rule .insert { display: flex; align-items: center; gap: 4px }
-.rule button { border: 0; font-size: 13px; font-weight: 600; background: transparent; border-radius: 8px; padding: 6px 9px }
+.rule-tools { display: flex; align-items: center; justify-content: center; gap: 2px; flex-wrap: wrap }
+.rule button { border: 0; font-size: 13px; font-weight: 600; background: transparent; border-radius: 8px; padding: 6px 8px }
 .rule button:not(.bad) { color: var(--accent) }
 .rule button:hover { background: #ffeaf2 }
-.rule .insert { margin: 4px 0 0 -6px }
+.rule .insert { display: flex; align-items: center; gap: 4px; margin-top: 1px; padding: 4px 8px; white-space: nowrap }
 .insert .i { width: 16px; height: 16px }
-.image-options { border: 1px solid var(--line); border-radius: 10px; background: white; padding: 6px; overflow: auto; max-height: 145px; font-size: 13px; color: var(--dim) }
+.image-options { margin-top: 4px; border: 1px solid var(--line); border-radius: 10px; background: white; padding: 6px; overflow: auto; max-height: 145px; font-size: 13px; color: var(--dim) }
 .image-options button:not(.bad) { display: block; width: 100%; text-align: left; color: var(--ink); font-weight: 500; overflow-wrap: anywhere }
-#reply-dialog .actions { padding-block: 12px; flex-shrink: 0 }
+#reply-dialog .actions { min-height: 57px; padding-block: 10px; flex-shrink: 0 }
 #rule-add { margin-right: auto; color: var(--accent) }
 #rule-status { font-size: 13px; overflow-wrap: anywhere; margin-right: 6px }
+@media(width < 920px) {
+  #reply-dialog { --columns: 38px minmax(115px,21%) minmax(0,1fr) 92px; --inset: 14px; width: calc(100vw - 24px) }
+  .rule-head,.rule { gap: 8px }
+  .rule .commands { grid-template-columns: minmax(0,1fr); gap: 0 }
+  .rule.editing .commands { gap: 5px }
+  .rule textarea { min-height: 69px; height: 69px }
+}
 @media(max-width:625px) {
-  #reply-dialog { --inset: 14px }
   .rule-head { display: none }
-  .rule { grid-template-columns: minmax(0,1fr); gap: 8px }
-  .rule-tools { justify-self: end }
-  #reply-dialog .actions { flex-wrap: wrap }
+  .rule { grid-template-columns: 36px minmax(0,1fr) 88px; gap: 4px; padding-inline: 1px }
+  .rule-tools { grid-area: 1/3 }
+  .rule .reply { grid-area: 2/2/3/-1 }
+  .rule-tools button { padding-inline: 6px }
+  #reply-dialog .banner { gap: 6px }
+  #reply-dialog .actions { flex-wrap: wrap; gap: 4px }
   #rule-status:not(:empty) { order: -1; width: 100% }
 }

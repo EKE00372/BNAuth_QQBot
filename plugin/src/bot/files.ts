@@ -129,7 +129,8 @@ export class ReplyStore extends JsonStore<ReplyRule[]> {
 
   save(rules: ReplyRule[]): Promise<ReplyIssue[]> {
     return this.queue.run(async () => {
-      const images = rules.some(row => row.reply.includes('[圖片:')) ? await this.images() : undefined
+      const needsImages = rules.some(row => row.enabled !== false && row.reply.includes('[圖片:'))
+      const images = needsImages ? await this.images() : undefined
       const issues = validateRules(rules, images)
       if (!issues.length) await this.replace(rules.map(normalizeRule))
       return issues

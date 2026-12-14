@@ -34,12 +34,13 @@ function imagePicker(api: Dashboard, field: HTMLTextAreaElement) {
       menu.scrollIntoView({ block: 'nearest' })
     }
   }
-  return [insert, menu]
+  return { insert, menu }
 }
 
 export function replies(find: Find, api: Dashboard) {
   const open = find<HTMLButtonElement>('#replies')
   const dialog = find<HTMLDialogElement>('#reply-dialog')
+  const enabledCount = find('#enabled-count')
   const list = find('#rule-list')
   const status = find('#rule-status')
   const add = find<HTMLButtonElement>('#rule-add')
@@ -57,6 +58,10 @@ export function replies(find: Find, api: Dashboard) {
   function clearFeedback() {
     window.clearTimeout(success)
     success = failedAt = undefined
+  }
+
+  function showCount() {
+    enabledCount.textContent = saved ? '已啟用 ' + draft.filter(rule => rule.enabled !== false).length + ' / ' + draft.length : ''
   }
 
   function controls() {
@@ -77,24 +82,47 @@ export function replies(find: Find, api: Dashboard) {
     const rows = draft.map((rule, index) => {
       const row = el('div', '', 'rule')
       const commands = el('div', '', 'commands'), reply = el('div', '', 'reply')
-      const actions = el('div', '', 'rule-tools')
       const editing = index === edit
+      const actions = el('div', '', 'rule-tools')
+      const toggle = el('button', editing ? '完成' : '編輯')
+      const remove = el('button', '刪除', 'bad')
+      toggle.onclick = () => render(editing ? -1 : index)
+      remove.onclick = () => {
+        draft.splice(index, 1)
+        clearFeedback()
+        render()
+      }
+      actions.append(toggle, remove)
+
       function changed() {
         clearFeedback()
         list.querySelectorAll('.rule-error').forEach(node => node.remove())
-        row.querySelectorAll('[aria-invalid]').forEach(node => node.removeAttribute('aria-invalid'))
+        list.querySelectorAll('[aria-invalid]').forEach(node => node.removeAttribute('aria-invalid'))
         controls()
       }
+      const label = el('label', '', 'choice enable')
+      const enable = el('input')
+      enable.type = 'checkbox'
+      enable.checked = rule.enabled !== false
+      enable.setAttribute('aria-label', '啟用 ' + (rule.command || '新指令'))
+      enable.onchange = () => {
+        rule.enabled = enable.checked
+        showCount()
+        changed()
+      }
+      label.title = '啟用此筆回覆'
+      label.append(enable, icon('check'))
+
       for (const field of commandFields) {
         const optional = field === 'secondCommand'
         if (!editing && optional && !rule[field]) continue
         const cell = el('div', '', field)
         if (editing) {
           const input = el('input')
-          input.placeholder = optional ? '!测试（選填）' : '!測試（必填）'
+          input.placeholder = optional ? '指令二' : '指令一'
           input.autocomplete = 'off'
           input.required = !optional
-          input.setAttribute('aria-label', optional ? '第二指令' : '指令')
+          input.setAttribute('aria-label', input.placeholder)
           input.value = rule[field] ?? ''
           input.oninput = () => {
             if (optional && !input.value) delete rule.secondCommand
@@ -116,18 +144,14 @@ export function replies(find: Find, api: Dashboard) {
           rule.reply = text.value
           changed()
         }
-        reply.append(text, ...imagePicker(api, text))
-      } else reply.textContent = rule.reply
-      const toggle = el('button', editing ? '完成' : '編輯')
-      const remove = el('button', '刪除', 'bad')
-      toggle.onclick = () => render(editing ? -1 : index)
-      remove.onclick = () => {
-        draft.splice(index, 1)
-        clearFeedback()
-        render()
+        const { insert, menu } = imagePicker(api, text)
+        reply.append(text, menu)
+        actions.append(insert)
+      } else {
+        reply.textContent = rule.reply
+        reply.title = rule.reply
       }
-      actions.append(toggle, remove)
-      row.append(commands, reply, actions)
+      row.append(label, commands, reply, actions)
       return row
     })
     for (const { index, field, message } of issues) {
@@ -137,11 +161,12 @@ export function replies(find: Find, api: Dashboard) {
     }
     list.replaceChildren(...rows)
     if (!rows.length && saved) list.append(el('p', '尚未設定自動回覆', 'empty'))
+    showCount()
     controls()
     if (edit >= 0) {
       rows[edit].scrollIntoView({ block: 'nearest' })
       const row = rows[edit]
-      const field = row.querySelector<HTMLElement>('[aria-invalid]') ?? row.querySelector('input')
+      const field = row.querySelector<HTMLElement>('[aria-invalid]') ?? row.querySelector<HTMLInputElement>('.command input')
       field?.focus()
     }
   }
@@ -181,11 +206,12 @@ export function replies(find: Find, api: Dashboard) {
     saved = undefined
     loading = saving = false
     draft = []
+    showCount()
     list.replaceChildren()
   }
   add.onclick = () => {
     clearFeedback()
-    draft.push({ command: '', reply: '' })
+    draft.push({ command: '', reply: '', enabled: false })
     render(draft.length - 1)
   }
   apply.onclick = async () => {

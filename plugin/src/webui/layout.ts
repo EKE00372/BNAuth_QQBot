@@ -123,9 +123,14 @@ export const layout = `
 <dialog id="reply-dialog" aria-labelledby="reply-title">
   <div class="banner">
     <h2 id="reply-title"><svg class="i"><use href="#reply-icon"/></svg>自動回覆</h2>
+    <span id="enabled-count" aria-live="polite"></span>
     <button class="close" aria-label="關閉自動回覆"><svg class="i"><use href="#x"/></svg></button>
   </div>
-  <div class="rule-head"><span>指令</span><span>回覆內容</span><span>操作</span></div>
+  <div class="rule-head">
+    <span>啟用</span>
+    <div class="commands"><span>指令一</span><span>指令二</span></div>
+    <span>回覆內容</span><span>操作</span>
+  </div>
   <div id="rule-list"></div>
   <div class="actions">
     <button id="rule-add">新增</button>

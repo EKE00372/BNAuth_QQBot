@@ -3,15 +3,16 @@ import type { ReplyIssue, ReplyRule, ReplyState } from '../contracts.js'
 export function isReplyRuleList(value: unknown): value is ReplyRule[] {
   return Array.isArray(value) && value.every(row =>
     typeof row?.command === 'string' && typeof row.reply === 'string' &&
-    (row.secondCommand === undefined || typeof row.secondCommand === 'string'))
+    (row.secondCommand === undefined || typeof row.secondCommand === 'string') &&
+    (row.enabled === undefined || typeof row.enabled === 'boolean'))
 }
 
 export function normalizeCommand(input: string): string {
   return input.startsWith('!') ? input : '!' + input
 }
 
-export function normalizeRule({ command, secondCommand, reply }: ReplyRule): ReplyRule {
-  const rule: ReplyRule = { command: normalizeCommand(command), reply }
+export function normalizeRule({ command, secondCommand, reply, enabled = true }: ReplyRule): ReplyRule {
+  const rule: ReplyRule = { command: normalizeCommand(command), reply, enabled }
   if (secondCommand) rule.secondCommand = normalizeCommand(secondCommand)
   return rule
 }
@@ -19,7 +20,8 @@ export function normalizeRule({ command, secondCommand, reply }: ReplyRule): Rep
 export function sameRules(saved: ReplyRule[], draft: ReplyRule[]) {
   return saved.length === draft.length && saved.every((rule, i) => {
     const next = normalizeRule(draft[i])
-    return rule.command === next.command && rule.secondCommand === next.secondCommand && rule.reply === next.reply
+    return rule.command === next.command && rule.secondCommand === next.secondCommand &&
+      rule.reply === next.reply && (rule.enabled !== false) === next.enabled
   })
 }
 
@@ -72,7 +74,7 @@ export function validateRules(rules: ReplyRule[], images?: string[]): ReplyIssue
     try {
       if (!reply.trim()) throw new Error('回覆不可為空或只有空白。')
       const parts = splitReply(reply)
-      if (files) {
+      if (files && rule.enabled) {
         for (const part of parts) {
           if (typeof part !== 'string' && !files.has(part.name.toLowerCase())) {
             issues.push({ index, field: 'reply', message: '找不到圖片「' + part.name + '」。' })
@@ -110,6 +112,7 @@ export class ReplyTable {
     this.clear()
     this.rules = rules
     for (const rule of rules) {
+      if (rule.enabled === false) continue
       this.byCommand.set(rule.command, rule)
       if (rule.secondCommand) this.byCommand.set(rule.secondCommand, rule)
     }

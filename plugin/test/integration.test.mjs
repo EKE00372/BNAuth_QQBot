@@ -10,8 +10,8 @@ const a = '99999', b = '100000', c = '200000'
 const both = ids => ({ replies: ids, codes: ids })
 const sample = [{ id: b, name: '同名' }, { id: a, name: '同名' }, { id: c }]
 const emptyTable = table()
-const guide = { command: '!Guide', reply: '  https://xxxx.com  🌟\n12.2PTR 測試指南  ' }
-const meeting = { command: '!集合', reply: '週五集合' }
+const guide = { enabled: true, command: '!Guide', reply: '  https://xxxx.com  🌟\n12.2PTR 測試指南  ' }
+const meeting = { enabled: true, command: '!集合', reply: '週五集合' }
 
 // 只透過共用接口接入。模擬事件可以在解除訂閱、取消讀取或換號後才送達。
 async function scenario(t, selected = [a, b]) {
@@ -825,6 +825,34 @@ test('同群不同前綴分開排隊，跨群共用 2 秒。雙指令依規則�
   await ctx.tick(2000)
   assert.deepEqual(ctx.timeline(), [[c,0],[a,2000],[b,4000],[a,6000]])
   assert.equal(ctx.sent[3].lines.length, 2)
+})
+
+test('只切換啟用也會取消各群待回覆，兩條指令一起停用，重開仍可編輯', async t => {
+  const pair = { ...guide, secondCommand: '!指南' }
+  const ctx = await replies(t, [pair, meeting])
+  ctx.ask(c)
+  ctx.ask(a, pair.command)
+  ctx.ask(b, meeting.command)
+  ctx.ask(a)
+  const disabled = { ...pair, enabled: false }
+  await ctx.app.applyReplies([disabled, meeting])
+  ctx.ask(a, pair.command)
+  ctx.ask(b, pair.secondCommand)
+  await ctx.tick(2000)
+  await ctx.tick(2000)
+  assert.deepEqual(ctx.timeline(), [[c,0],[a,2000]])
+  assert.equal(ctx.log.filter(r => r.kind === 'received').length, 4)
+  assert.equal(ctx.state().chats[b].at(-1).text, pair.secondCommand)
+  await ctx.app.stop()
+  await ctx.start()
+  await ctx.show()
+  assert.deepEqual(ctx.app.replyRules(), [disabled, meeting])
+  ctx.ask(b, pair.command)
+  await ctx.app.applyReplies([pair, meeting])
+  ctx.ask(b, pair.secondCommand)
+  await ctx.tick(0)
+  assert.equal(ctx.sent.length, 3)
+  assert.deepEqual(ctx.sent.at(-1).lines[0].parts, [guide.reply])
 })
 
 test('未變更及保存失敗保留規則和排隊。重試成功只取消所有群的 !，重載失敗只停用 !', async t => {
