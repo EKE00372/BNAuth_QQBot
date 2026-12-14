@@ -1,28 +1,44 @@
-# 預設忽略全部，只納入 README、Git 規則及外掛原始檔
-*
-!/.gitignore
-!/README.md
-!/plugin/
+# 本機文檔、驗收資料與工作目錄
+/.Doc/
+/.self/
+/AGENTS.md
+.build/
 
-# 建置、安裝及打包素材
-!/plugin/.gitattributes
-!/plugin/package.json
-!/plugin/package-lock.json
-!/plugin/tsconfig.json
-!/plugin/安裝.cmd
-!/plugin/assets/
-!/plugin/assets/poem.txt
+# 宿主、安裝包與解壓後的運行目錄
+/LuckyLilliaBot/
+/LuckyLillia-Desktop-*/
+/LuckyLillia*.zip
+/QQBot/
+/QQBot-Test-*/
+bnauth-qqbot-*.zip
 
-# 外掛、後台、測試及工具
-!/plugin/src/
-!/plugin/src/**/
-!/plugin/src/**/*.ts
-!/plugin/src/**/*.css
-!/plugin/test/
-!/plugin/test/**/
-!/plugin/test/**/*.mjs
-!/plugin/tools/
-!/plugin/tools/**/
-!/plugin/tools/**/*.mjs
-
+# 依賴、建置與測試產物
 node_modules/
+/plugin/lib/
+dist/
+coverage/
+*.tsbuildinfo
+.QQBOT_SIMULATION/
+
+# 本機設定、日誌及資料表
+data/
+logs/
+*.log
+*.log.tmp
+.env
+.env.*
+!.env.example
+auth_token.txt
+config.cfg
+config.json
+config.json.*
+alias.json
+alias.json.*
+*.bnauth
+.BNAuth.bnauth.*
+/*.xml
+/plugin/*.xml
+
+# 保留打包用的詩句
+poem.txt
+!/plugin/assets/poem.txt
