@@ -1,0 +1,45 @@
+name: BNAuth_QQBot Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+jobs:
+  draft:
+    if: github.event.created
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: plugin
+        shell: cmd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+
+      - name: 核對版本標籤
+        run: >-
+          node -e "const tag = 'v' + require('./package.json').version;
+          if (process.env.GITHUB_REF_NAME !== tag) throw Error('Expected tag ' + tag)"
+
+      - name: 安裝依賴
+        run: npm ci
+
+      - name: 離線測試及打包正式版
+        run: npm run package
+
+      - name: 建立 Release 草稿並附上正式版 ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "%GITHUB_REF_NAME%" "dist\BNAuth_QQBot-%GITHUB_REF_NAME:~1%.zip"
+          --repo "%GITHUB_REPOSITORY%" --verify-tag --draft
+          --title "BNAuth_QQBot %GITHUB_REF_NAME%" --generate-notes
