@@ -26,7 +26,7 @@ export function createHost(_ctx, root = resolve(realpathSync(import.meta.dirname
       if (!echo || !online || account !== requested || restricted.has(group)) return 'failed'
       // 模擬宿主回傳自己的發言，和其他群訊息一起暫存。
       const text = lines.map(line => line.text + ' @' + line.people.join(' @')).join('\n')
-      echo({ account, group, id: randomUUID(), nickname: 'QQBot（模擬）', sender: account,
+      echo({ account, group, id: randomUUID(), nickname: 'BNAuth_QQBot（模擬）', sender: account,
         text, time: Date.now(), self: true, plain: false })
       return 'accepted'
     },

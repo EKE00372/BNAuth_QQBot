@@ -1,12 +1,12 @@
 import fs from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import type { LogEntry, LogQuery } from '../contracts.js'
+import { botTitle, type LogEntry, type LogQuery } from '../contracts.js'
 import { groupIds, Serial } from './files.js'
 
 // 只收事件種類和結構化數字。聊天內容、宿主回覆及例外原文均不進入日誌。
 const events = {
-  start: ['QQBot', '啟動', '已啟動'],
-  stop: ['QQBot', '停止', '已停止'],
+  start: [botTitle, '啟動', '已啟動'],
+  stop: [botTitle, '停止', '已停止'],
   connected: ['QQ 連線', '登入', '已連線'],
   offline: ['QQ 連線', '連線', '連線中斷', '等待重新連線。'],
   online: ['QQ 連線', '重連', '已恢復'],

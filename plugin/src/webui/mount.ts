@@ -1,4 +1,4 @@
-import type { Dashboard, Snapshot, TableState } from '../contracts.js'
+import { botTitle, type Dashboard, type Snapshot, type TableState } from '../contracts.js'
 import { conversation } from './chat.js'
 import { selection } from './groups.js'
 import { journal } from './journal.js'
@@ -116,7 +116,7 @@ export function mount(root: HTMLElement, api: Dashboard): () => void {
       case 'occupied':
         release()
         status.hidden = false
-        status.textContent = 'QQBot 後台已開啟。'
+        status.textContent = botTitle + ' 後台已開啟。'
         shadow.replaceChildren(style, status)
         break
     }

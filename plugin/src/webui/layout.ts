@@ -1,3 +1,5 @@
+import { botTitle } from '../contracts.js'
+
 // Only fixed UI markup belongs here. QQ data is inserted as text in the mounted view.
 export const layout = `
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -25,7 +27,7 @@ export const layout = `
   <header>
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 44 44" width="40" height="40" aria-hidden="true"><path fill="#fff" d="M22 3 37 9v10q0 13-15 21Q7 32 7 19V9Z"/><path fill="#eb487b" d="M13 19c0-5 4-8 9-8s9 3 9 8-4 8-9 8h-2l-5 3 1-5q-3-2-3-6Z"/><circle cx="22" cy="18" r="2.6" fill="white"/><path d="M22 19v3" stroke="#fff" stroke-linecap="round" stroke-width="2.5"/></svg></div>
-      <div><h1>BNAuth QQBot</h1>
+      <div><h1>${botTitle}</h1>
         <div class="caption">LuckyLilliaBot · <span id="version"></span></div>
       </div>
     </div>

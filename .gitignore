@@ -8,8 +8,10 @@
 /LuckyLilliaBot/
 /LuckyLillia-Desktop-*/
 /LuckyLillia*.zip
+/BNAuth_QQBot/
 /QQBot/
 /QQBot-Test-*/
+BNAuth_QQBot-*.zip
 bnauth-qqbot-*.zip
 
 # 依賴、建置與測試產物

@@ -43,7 +43,7 @@ try {
       version, updated: now, qq: 'online', loading: 'idle', groups,
       saved: ['99999', '100000'], active: ['99999', '100000'], watching: ['100000', '99999'],
       configError: '', pending: false, chats: { 99999: messages, 100000: [] },
-      table: { status: 'ready', path: 'D:\\Bot\\QQBot\\alias.json', last: { count: 15, time: now }, errors: [] },
+      table: { status: 'ready', path: 'D:\\Bot\\BNAuth_QQBot\\alias.json', last: { count: 15, time: now }, errors: [] },
       logError: false, unsaved: [], logRevision: 0,
     }
     window.session = state
@@ -98,6 +98,7 @@ try {
   assert.equal(await $('#apply').isDisabled(), true)
   assert.equal(await $('#group').inputValue(), '99999')
   assert.equal(await $('.stamp time').first().textContent(), '18:33:23')
+  assert.equal(await $('h1').textContent(), 'BNAuth_QQBot')
   assert.equal(await $('.line').count(), 20)
   assert.deepEqual(await $('.group small').allTextContents(), ['99999','100000','200000','310002','450000'])
   assert.equal(await $('.entry').count(), 10)
@@ -247,7 +248,7 @@ try {
   await page.evaluate(() => notice({ type: 'disconnected' }))
   assert.deepEqual(await $('.lamp').allTextContents(), ['未知', '未知', '連線中斷'])
   await page.evaluate(() => notice({ type: 'occupied' }))
-  assert.equal(await $('#unavailable').textContent(), 'QQBot 後台已開啟。')
+  assert.equal(await $('#unavailable').textContent(), 'BNAuth_QQBot 後台已開啟。')
   assert.equal(await $('main').count(), 0)
   await page.evaluate(() => window.unmount())
   assert.equal(await page.evaluate(() => window.released), true)
@@ -296,9 +297,9 @@ try {
   await mount()
   await page.evaluate(() => {
     session.chats['99999'].at(-1).nickname = '一個比平常長的群聊暱稱'
-    session.chats['99999'].at(-2).nickname = 'QQBot（模擬）'
+    session.chats['99999'].at(-2).nickname = 'BNAuth_QQBot（模擬）'
     session.groups[3].name = '湖畔釣魚社週五夜間活動群'
-    send({ table: { ...session.table, path: 'C:\\Users\\Tester\\Desktop\\QQBot-Test-030\\QQBot\\alias.json' } })
+    send({ table: { ...session.table, path: 'C:\\Users\\Tester\\Desktop\\測試環境\\BNAuth_QQBot\\alias.json' } })
   })
   for (const width of [1224, 939, 900, 930]) {
     const wide = width === 1224

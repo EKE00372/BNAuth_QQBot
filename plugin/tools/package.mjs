@@ -20,18 +20,19 @@ const entry = test ? (await build({
     api.onLoad({filter:/.*/,namespace:'sim'},async arg=>({ contents:await readFile(new URL(arg.path),'utf8'),loader:'js' }))
   }}]
 })).outputFiles[0].contents : await readFile(main)
+const root = llbot.title
 const archive = {
-  'QQBot/plugin/package.json':strToU8(JSON.stringify(manifest,null,2)+'\n'),
-  ['QQBot/plugin/'+main]:entry,
-  ['QQBot/plugin/'+llbot.webui]:await readFile(llbot.webui),
-  'QQBot/poem.txt':poems,
-  'QQBot/安裝.cmd':strToU8(installer)
+  [root+'/plugin/package.json']:strToU8(JSON.stringify(manifest,null,2)+'\n'),
+  [root+'/plugin/'+main]:entry,
+  [root+'/plugin/'+llbot.webui]:await readFile(llbot.webui),
+  [root+'/poem.txt']:poems,
+  [root+'/安裝.cmd']:strToU8(installer)
 }
 for (const data of Object.values(archive)) assert(data.length)
 assert.equal(utf8.decode(entry).includes('QQBOT_SIMULATION'),test)
 const zip = zipSync(archive, { level:9, mtime:new Date(2020,0,1) })
 assert.deepEqual(Object.keys(unzipSync(zip)),Object.keys(archive))
 await mkdir('dist',{recursive:true})
-const out = 'dist/'+name+'-'+version+(test?'-test':'')+'.zip'
+const out = 'dist/'+root+'-'+version+(test?'-test':'')+'.zip'
 await writeFile(out,zip)
 console.log(out)

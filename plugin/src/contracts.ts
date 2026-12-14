@@ -1,3 +1,4 @@
+export const botTitle = 'BNAuth_QQBot'
 export const compareIds = new Intl.Collator('en', { numeric: true }).compare
 export const chatLimit = 20
 

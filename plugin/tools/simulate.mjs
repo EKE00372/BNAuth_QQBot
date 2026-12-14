@@ -5,7 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 
 const [directory, op, ...args] = process.argv.slice(2)
 if (!directory || !op || directory === '--help') {
-  console.log('node tools/simulate.mjs <QQBot目錄> <命令> [參數]')
+  console.log('node tools/simulate.mjs <BNAuth_QQBot目錄> <命令> [參數]')
   console.log('online [QQ號] | offline | groups [群號:群名 ...] | restrict [群號 ...]')
   console.log('fail（下次載入失敗） | recover | message 群號 文字 [暱稱] [訊息ID，- 表示空ID] [發言者QQ號]')
   console.log('load [秒數，預設180]（甲乙兩群合計每秒一則） | short（含前後各一分鐘閒置）')
@@ -14,7 +14,7 @@ if (!directory || !op || directory === '--help') {
 
 const inbox = resolve(directory, '.QQBOT_SIMULATION')
 async function send(args) {
-  if (!existsSync(inbox)) throw Error('找不到測試入口，請啟用測試版並指定 QQBot 目錄。')
+  if (!existsSync(inbox)) throw Error('找不到測試入口，請啟用測試版並指定 BNAuth_QQBot 目錄。')
   const file = join(inbox, randomUUID() + '.json')
   const limit = Date.now() + 5000
   try {
