@@ -59,7 +59,8 @@ try {
         window.send({ pending: true, failed: undefined })
         return new Promise(resolve => {
           window.finish = ok => {
-            window.send(ok ? { pending: false, saved: ids, active: ids, watching: ids } : { pending: false, failed: ids })
+            window.send(ok ? { saved: ids, active: ids, watching: ids } : { failed: ids })
+            window.send({ pending: false })
             resolve()
           }
         })
@@ -80,7 +81,8 @@ try {
     }
     window.groupReads = 0
     window.logReads = []
-    window.unmount = qqbot.mount(document.querySelector('#root'), api)
+    window.openDashboard = () => { window.unmount = qqbot.mount(document.querySelector('#root'), api) }
+    window.openDashboard()
   }, require('../package.json').version)
   await mount()
   const $ = selector => page.locator(selector)
@@ -223,8 +225,33 @@ try {
   await snap('first-start')
   await page.evaluate(() => window.unmount())
 
-  // W11S 的 Desktop 標題、側欄與右側留白會壓縮外掛可用空間。
+  // 套用中重開。後端先通知生效清單，再通知套用結束。
   await page.evaluate(() => { window.readFailure = false })
+  await mount()
+  const checked = () => $('.group:has(input:checked) small').allTextContents()
+  await $('.group').first().click()
+  await $('#apply').click()
+  await page.evaluate(() => { unmount(); openDashboard(); finish(true) })
+  assert.deepEqual(await checked(), ['100000'])
+  assert.equal(await $('#group').inputValue(), '100000')
+
+  // 新清單已寫入，但套用失敗。重開及取消編輯都以仍生效的清單為準。
+  await $('.group').nth(2).click()
+  await $('#apply').click()
+  await page.evaluate(() => { unmount(); openDashboard() })
+  assert.equal(await $('#feedback').textContent(), '套用中')
+  assert.equal(await $('.group input').first().isDisabled(), true)
+  await page.evaluate(() => { send({ saved: ['100000', '200000'] }); finish(false) })
+  assert.deepEqual(await checked(), ['100000'])
+  await page.evaluate(() => { unmount(); openDashboard() })
+  assert.deepEqual(await checked(), ['100000'])
+  await $('.group').nth(2).click()
+  assert.equal(await $('#apply').textContent(), '重試')
+  await $('#cancel').click()
+  assert.deepEqual(await checked(), ['100000'])
+  await page.evaluate(() => unmount())
+
+  // W11S 的 Desktop 標題、側欄與右側留白會壓縮外掛可用空間。
   await mount()
   await page.evaluate(() => {
     session.chats['99999'].at(-1).nickname = '一個比平常長的群聊暱稱'

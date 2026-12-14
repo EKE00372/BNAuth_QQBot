@@ -11,6 +11,7 @@ export function selection(find: Find, api: Dashboard) {
   const search = find<HTMLInputElement>('.search input')
   const feedback = find('#feedback')
   const retry = find<HTMLButtonElement>('#retry-list')
+  const cancel = find<HTMLButtonElement>('#cancel')
   const apply = find<HTMLButtonElement>('#apply')
   const fields = new Map<string, HTMLInputElement>()
   let state: Snapshot
@@ -23,7 +24,7 @@ export function selection(find: Find, api: Dashboard) {
   let disposed = false
 
   function draw() {
-    const waiting = !!pending?.waiting
+    const waiting = pending?.waiting ?? state.pending
     const again = failed && same(draft, failed)
     const error = state.configError || (again ? '套用失敗，請重試。' : '')
     feedback.className = error ? 'bad' : success ? 'ok' : ''
@@ -32,6 +33,7 @@ export function selection(find: Find, api: Dashboard) {
     find('#apply span').textContent = again ? '重試' : '套用'
     find('#apply svg').toggleAttribute('hidden', !!again)
     apply.disabled = !online || !!state.configError || !!pending || state.pending
+    cancel.disabled = state.pending && !pending
     retry.disabled = !online
     for (const [id, box] of fields) {
       box.disabled = waiting
@@ -112,11 +114,11 @@ export function selection(find: Find, api: Dashboard) {
 
   search.oninput = filter
   retry.onclick = () => { void api.refresh().catch(() => {}) }
-  find('#cancel').onclick = () => {
+  cancel.onclick = () => {
     clearSuccess()
     if (pending?.waiting) pending.waiting = false
     else {
-      draft = new Set(state.saved)
+      draft = new Set(state.active)
       renderRows()
     }
     draw()
@@ -140,10 +142,10 @@ export function selection(find: Find, api: Dashboard) {
     update(snapshot: Snapshot, connected: boolean) {
       const reconnect = !!state && !online && connected
       const completed = state?.pending && !snapshot.pending
-      const awaitingSaved = completed && !pending && same(draft, state.saved)
       state = snapshot
       online = connected
-      if (!draft || awaitingSaved) draft = new Set(state.saved)
+      // 重開後台時跟隨上一頁的套用結果。本頁送出的操作仍由 settle 核對。
+      if (!draft || (completed && !pending)) draft = new Set(state.active)
       if (!pending && (state.failed || !failed || same(new Set(failed), state.active))) failed = state.failed
       retry.hidden = state.loading !== 'error' || state.qq !== 'online'
       find('#groups-state').textContent = state.qq === 'offline' ? '尚未連線'
