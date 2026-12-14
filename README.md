@@ -10,7 +10,7 @@
 
 ![QQBot 後台預覽，群聊中示範回覆八位對齊碼與詩句，以及查詢 PTR 測試指南](preview.png)
 
-<p align="center"><sub>圖中的 <code>!測試</code> 為自訂回覆示意，0.3.3 尚未支援。</sub></p>
+<p align="center"><sub>圖中的 <code>!測試</code> 為自訂回覆示意，0.3.4 尚未支援。</sub></p>
 
 ## 安裝與啟用
 
