@@ -138,10 +138,11 @@ export class Coordinator {
     if (!this.background) this.view?.({ type: 'live', group: event.group, chat, cached: !!event.id, updated: Date.now() })
     if (!isRequest(event)) return
     const prefix = event.text[0] as Prefix
-    if (!(prefix === '!' ? this.replies : this.table).has(event.text)) return
+    const command = prefix === '!' ? this.replies.resolve(event.text) : this.table.has(event.text) && event.text
+    if (!command) return
     const received = Date.now()
     void this.record('received', { group: event.group, prefix, received })
-    this.batches.add(event.group, event.text, event.sender, received)
+    this.batches.add(event.group, command, event.sender, received)
     this.dispatch()
   }
 

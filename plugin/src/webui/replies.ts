@@ -1,5 +1,5 @@
 import type { Dashboard, ReplyIssue, ReplyRule, ReplyState } from '../contracts.js'
-import { normalizeCommand, sameRules, validateRules } from '../unattended/replies.js'
+import { commandFields, normalizeCommand, sameRules, validateRules } from '../unattended/replies.js'
 import { el, icon, type Find } from './view.js'
 
 function imagePicker(api: Dashboard, field: HTMLTextAreaElement) {
@@ -76,36 +76,48 @@ export function replies(find: Find, api: Dashboard) {
   function render(edit = -1, issues: ReplyIssue[] = []) {
     const rows = draft.map((rule, index) => {
       const row = el('div', '', 'rule')
-      const command = el('div'), reply = el('div')
+      const commands = el('div', '', 'commands'), reply = el('div', '', 'reply')
       const actions = el('div', '', 'rule-tools')
       const editing = index === edit
+      function changed() {
+        clearFeedback()
+        list.querySelectorAll('.rule-error').forEach(node => node.remove())
+        row.querySelectorAll('[aria-invalid]').forEach(node => node.removeAttribute('aria-invalid'))
+        controls()
+      }
+      for (const field of commandFields) {
+        const optional = field === 'secondCommand'
+        if (!editing && optional && !rule[field]) continue
+        const cell = el('div', '', field)
+        if (editing) {
+          const input = el('input')
+          input.placeholder = optional ? '!测试（選填）' : '!測試（必填）'
+          input.autocomplete = 'off'
+          input.required = !optional
+          input.setAttribute('aria-label', optional ? '第二指令' : '指令')
+          input.value = rule[field] ?? ''
+          input.oninput = () => {
+            if (optional && !input.value) delete rule.secondCommand
+            else rule[field] = input.value && normalizeCommand(input.value)
+            changed()
+          }
+          cell.append(input)
+        } else cell.textContent = rule[field] ?? ''
+        commands.append(cell)
+      }
       if (editing) {
         row.classList.add('editing')
-        const name = el('input')
-        name.placeholder = '!測試'
-        name.autocomplete = 'off'
-        name.setAttribute('aria-label', '指令')
-        name.value = rule.command
         const text = el('textarea')
         text.placeholder = '輸入文字或插入圖片'
         text.setAttribute('aria-label', '回覆內容')
         text.rows = 3
         text.value = rule.reply
-        name.oninput = text.oninput = () => {
-          rule.command = name.value && normalizeCommand(name.value)
+        text.oninput = () => {
           rule.reply = text.value
-          clearFeedback()
-          list.querySelectorAll('.rule-error').forEach(node => node.remove())
-          name.removeAttribute('aria-invalid')
-          text.removeAttribute('aria-invalid')
-          controls()
+          changed()
         }
-        command.append(name)
         reply.append(text, ...imagePicker(api, text))
-      } else {
-        command.textContent = rule.command
-        reply.textContent = rule.reply
-      }
+      } else reply.textContent = rule.reply
       const toggle = el('button', editing ? '完成' : '編輯')
       const remove = el('button', '刪除', 'bad')
       toggle.onclick = () => render(editing ? -1 : index)
@@ -115,11 +127,11 @@ export function replies(find: Find, api: Dashboard) {
         render()
       }
       actions.append(toggle, remove)
-      row.append(command, reply, actions)
+      row.append(commands, reply, actions)
       return row
     })
     for (const { index, field, message } of issues) {
-      const cell = rows[index].children[field === 'command' ? 0 : 1]
+      const cell = rows[index].querySelector('.' + field)!
       cell.querySelector('input,textarea')?.setAttribute('aria-invalid', 'true')
       cell.append(el('p', message, 'bad rule-error'))
     }

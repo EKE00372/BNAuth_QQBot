@@ -2,16 +2,25 @@ import type { ReplyIssue, ReplyRule, ReplyState } from '../contracts.js'
 
 export function isReplyRuleList(value: unknown): value is ReplyRule[] {
   return Array.isArray(value) && value.every(row =>
-    typeof row?.command === 'string' && typeof row.reply === 'string')
+    typeof row?.command === 'string' && typeof row.reply === 'string' &&
+    (row.secondCommand === undefined || typeof row.secondCommand === 'string'))
 }
 
 export function normalizeCommand(input: string): string {
   return input.startsWith('!') ? input : '!' + input
 }
 
+export function normalizeRule({ command, secondCommand, reply }: ReplyRule): ReplyRule {
+  const rule: ReplyRule = { command: normalizeCommand(command), reply }
+  if (secondCommand) rule.secondCommand = normalizeCommand(secondCommand)
+  return rule
+}
+
 export function sameRules(saved: ReplyRule[], draft: ReplyRule[]) {
-  return saved.length === draft.length && saved.every(({ command, reply }, i) =>
-    command === normalizeCommand(draft[i].command) && reply === draft[i].reply)
+  return saved.length === draft.length && saved.every((rule, i) => {
+    const next = normalizeRule(draft[i])
+    return rule.command === next.command && rule.secondCommand === next.secondCommand && rule.reply === next.reply
+  })
 }
 
 export function imageMime(name: string): string | undefined {
@@ -36,19 +45,30 @@ export function splitReply(reply: string) {
   return parts
 }
 
+export const commandFields = ['command', 'secondCommand'] as const
+
 export function validateRules(rules: ReplyRule[], images?: string[]): ReplyIssue[] {
   const issues: ReplyIssue[] = []
   const files = images && new Set(images.map(name => name.toLowerCase()))
-  const names = rules.map(rule => normalizeCommand(rule.command))
+  const normalized = rules.map(normalizeRule)
   const counts = new Map<string, number>()
-  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)
-  rules.forEach(({ reply }, index) => {
-    const name = names[index]
-    if (name === '!' || /\s/u.test(name)) {
-      issues.push({ index, field: 'command', message: '指令名稱不可為空或含空白。' })
-    } else if (counts.get(name)! > 1) {
-      issues.push({ index, field: 'command', message: '指令重複。' })
+  for (const rule of normalized) {
+    for (const field of commandFields) {
+      const name = rule[field]
+      if (name) counts.set(name, (counts.get(name) ?? 0) + 1)
     }
+  }
+  normalized.forEach((rule, index) => {
+    for (const field of commandFields) {
+      const name = rule[field]
+      if (!name) continue
+      if (name === '!' || /\s/u.test(name)) {
+        issues.push({ index, field, message: '指令名稱不可為空或含空白。' })
+      } else if (counts.get(name)! > 1) {
+        issues.push({ index, field, message: '指令重複。' })
+      }
+    }
+    const { reply } = rule
     try {
       if (!reply.trim()) throw new Error('回覆不可為空或只有空白。')
       const parts = splitReply(reply)
@@ -66,25 +86,33 @@ export function validateRules(rules: ReplyRule[], images?: string[]): ReplyIssue
   return issues
 }
 
-// 收訊只查索引。完整內容僅在開啟編輯視窗時交給後台。
+// 兩個指令共用同一筆規則，排隊前統一用第一個指令合併。
 export class ReplyTable {
-  private readonly rules = new Map<string, ReplyRule>()
+  private rules: ReplyRule[] = []
+  private readonly byCommand = new Map<string, ReplyRule>()
   private revision = 0
   pending = false
   error = ''
 
   get state(): ReplyState {
-    return { count: this.rules.size, revision: this.revision, pending: this.pending, error: this.error }
+    return { count: this.rules.length, revision: this.revision, pending: this.pending, error: this.error }
   }
 
-  list() { return [...this.rules.values()] }
-  has(command: string) { return this.rules.has(command) }
-  get(command: string) { return this.rules.get(command)?.reply }
-  clear() { this.rules.clear() }
+  list() { return this.rules.slice() }
+  resolve(command: string) { return this.byCommand.get(command)?.command }
+  get(command: string) { return this.byCommand.get(command)?.reply }
+  clear() {
+    this.rules = []
+    this.byCommand.clear()
+  }
 
   replace(rules: ReplyRule[]) {
     this.clear()
-    for (const rule of rules) this.rules.set(rule.command, rule)
+    this.rules = rules
+    for (const rule of rules) {
+      this.byCommand.set(rule.command, rule)
+      if (rule.secondCommand) this.byCommand.set(rule.secondCommand, rule)
+    }
     this.error = ''
     this.revision++
   }

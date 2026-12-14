@@ -398,15 +398,16 @@ tr.separator td { padding-block: 5px; background: #f4f4f9; color: var(--dim); fo
 
 #reply-dialog { --inset: 24px; width: 800px; height: min(540px,85dvh) }
 #reply-dialog .banner { margin-inline: var(--inset) }
-.rule-head,.rule { display: grid; grid-template-columns: minmax(0,22%) minmax(0,1fr) 94px; gap: 16px; padding: 12px; align-items: center }
+.rule-head,.rule { display: grid; grid-template-columns: max(130px,22%) minmax(0,1fr) 94px; gap: 16px; padding: 12px; align-items: center }
 .rule-head { background: #f6f6fa; padding-block: 9px; margin-inline: var(--inset); border-radius: 9px; font-size: 13px; color: var(--muted); font-weight: 600 }
 .rule-head span:last-child { text-align: center }
 #rule-list { overflow: auto; flex: 1; margin-inline: var(--inset); scrollbar-width: thin }
 .rule { border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
 .rule:last-child { border: 0 }
 .rule.editing { background: #fff8fa; align-items: start }
-.rule>div:first-child { font-weight: 600; color: #514165 }
-.rule>div:nth-child(2) { white-space: pre-wrap }
+.rule .commands { font-weight: 600; color: #514165 }
+.rule.editing .secondCommand { margin-top: 7px }
+.rule .reply { white-space: pre-wrap }
 .rule input,.rule textarea { display: block; width: 100%; min-height: 36px; border: 1px solid #dcddec; border-radius: 9px; background: #fff; color: var(--ink); padding: 7px 9px; resize: vertical; font-weight: 400 }
 .rule textarea { min-height: 80px }
 .rule [aria-invalid] { border-color: var(--red); outline-color: var(--red) }

@@ -9,7 +9,7 @@ import { Journal } from '../lib/bot/logs.js'
 import { sandbox } from './fixtures/files.mjs'
 
 const a = '99999', b = '100000', c = '200000'
-const guide = { command: '測試', reply: '  https://xxxx.com 🌟\n12.2PTR 測試指南  ' }
+const guide = { command: '測試', secondCommand: '测试', reply: '  https://xxxx.com 🌟\n12.2PTR 測試指南  ' }
 const meeting = { command: '!Go', reply: '集合' }
 
 // 兩種清單走同一套保存流程，各自驗證群號排序、指令補前綴及欄位格式。
@@ -20,9 +20,10 @@ for (const { file, Store, input, saved, invalid, damaged } of [
   },
   {
     file: 'replies.json', Store: ReplyStore, input: [guide, meeting],
-    saved: [{ ...guide, command: '!測試' }, meeting], damaged: /自動回覆檔損毀/,
+    saved: [{ ...guide, command: '!測試', secondCommand: '!测试' }, meeting], damaged: /自動回覆檔損毀/,
     invalid: ['[null]', '[{"command":1,"reply":""}]',
-      JSON.stringify([meeting, { ...meeting, command: 'Go' }]), JSON.stringify([{ ...guide, reply: '  ' }])],
+      JSON.stringify([{ ...guide, secondCommand: 1 }]), JSON.stringify([meeting, { ...guide, secondCommand: 'Go' }]),
+      JSON.stringify([{ ...guide, reply: '  ' }])],
   },
 ]) {
   test(file + ' 缺檔不建立，讀取等候保存完成，重開後未變更不重寫', async t => {
@@ -82,6 +83,26 @@ for (const { file, Store, input, saved, invalid, damaged } of [
     assert.deepEqual(await new Store(root).read(), next)
   })
 }
+
+test('舊版單指令可直接增刪第二指令，重複或含空白時只提示相關欄位且不寫檔', async t => {
+  const root = await sandbox(t)
+  const path = join(root, 'replies.json')
+  const original = JSON.stringify([meeting], null, 2)
+  await fs.writeFile(path, original)
+  const store = new ReplyStore(root)
+  assert.deepEqual(await store.read(), [meeting])
+  const empty = { ...meeting, secondCommand: '' }
+  await store.save([empty])
+  const fields = async rules => (await store.save(rules)).map(({ index, field }) => [index, field])
+  assert.deepEqual(await fields([{ ...meeting, secondCommand: 'Go' }]), [[0, 'command'], [0, 'secondCommand']])
+  assert.deepEqual(await fields([{ ...guide, secondCommand: 'Go' }, meeting]), [[0, 'secondCommand'], [1, 'command']])
+  assert.deepEqual(await fields([{ ...meeting, secondCommand: 'A B' }]), [[0, 'secondCommand']])
+  assert.equal(await fs.readFile(path, 'utf8'), original)
+  await store.save([{ ...meeting, secondCommand: 'go' }])
+  assert.deepEqual(await new ReplyStore(root).read(), [{ ...meeting, secondCommand: '!go' }])
+  await store.save([empty])
+  assert.deepEqual(JSON.parse(await fs.readFile(path, 'utf8')), [meeting])
+})
 
 test('詩句只保留非空行，缺檔、讀取或編碼失敗與無可用詩句共用替代文字', async t => {
   const root = await sandbox(t)

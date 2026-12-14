@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { join } from 'node:path'
 import { compareIds, type ReplyIssue, type ReplyPart, type ReplyRule } from '../contracts.js'
-import { imageMime, isReplyRuleList, normalizeCommand, splitReply, validateRules } from '../unattended/replies.js'
+import { imageMime, isReplyRuleList, normalizeRule, splitReply, validateRules } from '../unattended/replies.js'
 
 export async function readUtf8(path: string): Promise<string> {
   return new TextDecoder('utf-8', { fatal: true }).decode(await fs.readFile(path))
@@ -92,17 +92,13 @@ export class ConfigStore extends ListStore<string> {
   }
 }
 
-function normalized(rules: ReplyRule[]) {
-  return rules.map(({ command, reply }) => ({ command: normalizeCommand(command), reply }))
-}
-
 export class ReplyStore extends ListStore<ReplyRule> {
   private readonly directory: string
 
   constructor(root: string) {
     super(join(root, 'replies.json'), value => {
       if (!isReplyRuleList(value) || validateRules(value).length) throw new Error()
-      return normalized(value)
+      return value.map(normalizeRule)
     }, '自動回覆檔讀取失敗，請檢查權限後重載外掛。', '自動回覆檔損毀，請修復後重載外掛。')
     this.directory = join(root, 'images')
   }
@@ -122,7 +118,7 @@ export class ReplyStore extends ListStore<ReplyRule> {
     return this.queue.run(async () => {
       const images = rules.some(row => row.reply.includes('[圖片:')) ? await this.images() : undefined
       const issues = validateRules(rules, images)
-      if (!issues.length) await this.replace(normalized(rules))
+      if (!issues.length) await this.replace(rules.map(normalizeRule))
       return issues
     })
   }
