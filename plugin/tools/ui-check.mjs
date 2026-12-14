@@ -10,7 +10,8 @@ const require = createRequire(import.meta.url)
 const { chromium } = require(require.resolve(playwright, { paths: [import.meta.dirname, process.execPath] }))
 const shots = process.env.UI_SHOTS || process.argv[2]
 const bundle = await build({
-  entryPoints: ['src/webui/mount.ts'], bundle: true, write: false,
+  stdin: { contents: "export { mount } from './mount.ts'; export { connect } from './connect.ts'", resolveDir: join(process.cwd(), 'src/webui') },
+  bundle: true, write: false,
   format: 'iife', globalName: 'qqbot', loader: { '.css': 'text' },
 })
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -229,6 +230,52 @@ try {
   assert.match(await $('#state').textContent(), /已停用/)
   assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
   await snap('w11s-reload')
+  await page.evaluate(() => window.unmount())
+
+  // 按套用後立刻收匣，頁面未看到處理中的快照。還原後才收到舊連線的回覆。
+  await page.evaluate(() => {
+    const state = structuredClone(session)
+    const delayed = Promise.withResolvers()
+    let watches = 0
+    window.saves = 0
+    window.restore = () => {
+      document.dispatchEvent(new Event('freeze'))
+      document.dispatchEvent(new Event('resume'))
+    }
+    window.releaseOld = () => delayed.resolve()
+    const api = qqbot.connect({
+      async fetch(url, { body, signal }) {
+        const route = url.split('/').pop()
+        if (route === 'watch') {
+          watches++
+          return new Response(new ReadableStream({ start(stream) {
+            const packet = { revision: watches, notice: { type: 'state', state } }
+            stream.enqueue(new TextEncoder().encode(JSON.stringify(packet) + '\n'))
+            signal.addEventListener('abort', () => stream.close())
+          } }))
+        }
+        if (route === 'apply') {
+          saves++
+          state.active = state.watching = state.saved = JSON.parse(body)
+          await delayed.promise
+        }
+        if (route === 'logs') {
+          if (watches === 1) await delayed.promise
+          return Response.json({ data: [{ time: state.updated, source: '追蹤群組', stage: '選群', result: '已生效' }] })
+        }
+        return Response.json({ data: [] })
+      },
+    })
+    window.unmount = qqbot.mount(document.querySelector('#root'), api)
+  })
+  await $('.group').nth(2).click()
+  await $('#apply').click()
+  await page.evaluate(() => restore())
+  await page.evaluate(() => releaseOld())
+  await $('#feedback').filter({ hasText: '已生效' }).waitFor()
+  assert.equal(await $('#apply').isEnabled(), true)
+  assert.equal(await page.evaluate(() => saves), 1)
+  await $('.events .entry').waitFor()
   await page.evaluate(() => window.unmount())
   assert.deepEqual(errors, [])
   console.log('Chrome', browser.version(), '單頁後台離線畫面驗收通過')
