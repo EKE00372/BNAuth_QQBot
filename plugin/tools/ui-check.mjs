@@ -198,6 +198,8 @@ try {
   await page.evaluate(() => { window.readFailure = false })
   await mount()
   await page.evaluate(() => {
+    session.chats['99999'].at(-1).nickname = '一個比平常長的群聊暱稱'
+    session.chats['99999'].at(-2).nickname = 'QQBot（模擬）'
     session.groups[3].name = '湖畔釣魚社週五夜間活動群'
     send({ table: { ...session.table, path: 'C:\\Users\\Tester\\Desktop\\QQBot-Test-030\\QQBot\\alias.json' } })
   })
@@ -212,6 +214,8 @@ try {
     assert.equal(new Set(columns).size, 1)
     const main = await $('main').boundingBox()
     assert.equal(main.width, width)
+    const nameHeights = await $('.line b').evaluateAll(nodes => nodes.map(n => n.clientHeight))
+    assert.equal(new Set(nameHeights).size, 1)
     assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
     assert.deepEqual(await $('main, header, section, .list, .messages, .events, .path, button').evaluateAll(nodes =>
       nodes.filter(node => node.scrollWidth > node.clientWidth).map(node => node.id || node.className)), [])
