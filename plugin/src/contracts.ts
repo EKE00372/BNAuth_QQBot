@@ -28,7 +28,7 @@ export interface Receiver {
 export interface Host {
   subscribe(receiver: Receiver): () => void
   groups(account: string, signal: AbortSignal): Promise<Group[]>
-  allowed(group: string): boolean
+  allowed(group: string, userId?: string): boolean
   send(account: string, group: string, lines: ReplyLine[]): Promise<SendResult>
 }
 export interface LogEntry {

@@ -1,6 +1,6 @@
 import type { Connection, Host, Incoming, LogEntry, LogMeta, LogQuery, Membership, Notice, Prefix,
   ReplyIssue, ReplyLine, ReplyPart, ReplyRule, SendResult, Snapshot } from './contracts.js'
-import { Batches, isRequest, type Batch } from './unattended/batches.js'
+import { Batches, countdown, isRequest, type Batch } from './unattended/batches.js'
 import { ReplyTable, sameRules } from './unattended/replies.js'
 import { Monitor } from './unattended/monitor.js'
 import { Table } from './authenticator/table.js'
@@ -152,6 +152,7 @@ export class Coordinator {
   }
 
   private cancelReceipts() {
+    this.batches.resetIssued()
     for (const timer of this.receipts) clearTimeout(timer)
     this.receipts.clear()
   }
@@ -179,7 +180,8 @@ export class Coordinator {
 
   private async prepare(batch: Batch) {
     const { group, prefix } = batch
-    const time = Date.now()
+    const cycle = prefix === '-' ? this.table.cycle() : undefined
+    const issued = cycle && this.batches.issuedIn(group, cycle.index)
     const parts = new Map<string, ReplyPart[]>()
     for (const text of batch.lines.keys()) {
       if (prefix === '!') {
@@ -188,8 +190,10 @@ export class Coordinator {
         } catch { /* 圖片無法讀取，略過整條指令及其提及。 */ }
         // 讀圖期間可能已換號、重載規則或取消追蹤，不能用群號判定是否仍屬同一批。
         if (this.preparing !== batch) return
-      } else {
-        const code = this.table.code(text, time)
+      } else if (cycle && issued?.has(text)) {
+        parts.set(text, [countdown(cycle.seconds)])
+      } else if (cycle) {
+        const code = this.table.code(text, cycle)
         if (code) {
           const poems = this.services.poems
           parts.set(text, [code + ' | ' + poems[Math.floor(Math.random() * poems.length)]])
@@ -197,28 +201,41 @@ export class Coordinator {
       }
     }
     const lines: ReplyLine[] = []
-    // 部分指令缺圖時，成功與失敗各記自己第一筆的接收時間和請求數。
-    const sent: LogMeta = {}, failed: LogMeta = {}
+    const codes: string[] = []
+    // 成功、缺圖和受限的行各記第一筆接收時間和請求數。
+    const sent: LogMeta = {}, failed: LogMeta = {}, blocked: LogMeta = {}
     for (const [text, line] of batch.lines) {
       const content = parts.get(text)
-      const result = content ? sent : failed
+      let result = failed
+      if (content) {
+        // 讀圖或排隊期間可能改過成員限制，送出前才核對。
+        let people: string[] = []
+        try { people = [...line.people].filter(id => this.host.allowed(group, id)) }
+        catch { /* 無法判定成員權限時略過該行。 */ }
+        result = people.length ? sent : blocked
+        if (people.length) {
+          lines.push({ parts: content, people })
+          if (issued && !issued.has(text)) codes.push(text)
+        }
+      }
       result.received ??= line.received
       result.count = (result.count ?? 0) + line.count
-      if (content) lines.push({ parts: content, people: [...line.people] })
     }
     const meta = ({ received, count }: LogMeta) => ({ group, received, prefix, count: count === 1 ? undefined : count })
     this.preparing = undefined
     this.batches.finish(batch, lines.length ? performance.now() : undefined)
     if (failed.count) void this.record(prefix === '!' ? 'imageFailed' : 'failed', meta(failed))
-    if (lines.length) this.send(lines, meta(sent))
+    if (blocked.count) void this.record('failed', meta(blocked))
+    if (lines.length) this.send(lines, meta(sent), issued, codes)
     this.dispatch()
   }
 
-  private send(lines: ReplyLine[], meta: LogMeta & { group: string }) {
+  private send(lines: ReplyLine[], meta: LogMeta & { group: string }, issued: Set<string> | undefined, codes: string[]) {
     // 每筆送出只接受一次結果，換號、停用或已逾時均忽略晚到的回執。
     const finish = (result: SendResult) => {
       if (!this.receipts.delete(timer)) return
       clearTimeout(timer)
+      if (result === 'accepted' && issued) for (const command of codes) issued.add(command)
       void this.record(result, meta)
     }
     const timer = setTimeout(() => finish('unknown'), 15_000)
@@ -327,6 +344,7 @@ export class Coordinator {
   private async load(prefix: Prefix, initial: boolean) {
     this.cancelQueue(prefix)
     if (prefix === '-') {
+      this.batches.resetIssued()
       await this.table.load(() => this.services.readTable())
       if (this.closed) return
       if (this.table.state.status === 'ready') {

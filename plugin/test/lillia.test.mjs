@@ -209,10 +209,7 @@ test('SDK 以宿主範圍判定整群限制，部分成員排除只影響實際�
   const close = host.subscribe(receiver)
   assert.equal(host.allowed('99999'), false)
   assert.equal(host.allowed('100000'), true)
-  const send = () => host.send('10001', '99999', [
-    { parts: ['甲'], people: ['blocked'] },
-    { parts: ['乙'], people: ['blocked', '10002'] },
-  ])
+  const send = () => host.send('10001', '99999', [{ parts: ['乙'], people: ['10002'] }])
   assert.equal(await send(), 'failed')
   assert.deepEqual(bot.sent, [])
   await bot.receive('排除整群', { guildId: '99999' })
@@ -223,6 +220,8 @@ test('SDK 以宿主範圍判定整群限制，部分成員排除只影響實際�
   app.ctx.emit('plugins/changed', 'entry')
   assert.equal(receiver.scope.mock.callCount(), 1)
   assert.equal(host.allowed('99999'), true)
+  assert.equal(host.allowed('99999', 'blocked'), false)
+  assert.equal(host.allowed('99999', '10002'), true)
   await bot.receive('排除部分成員', { guildId: '99999', userId: 'blocked' })
   await bot.receive('恢復監看', { guildId: '99999' })
   assert.deepEqual(messages.map(m => m.text), ['恢復監看'])

@@ -569,6 +569,91 @@ test('跨核心同群合併、逐行提及、跨群排隊，發送才按當下�
   assert.doesNotMatch(JSON.stringify(ctx.log),/雲起時|07081804|14050471|-A|-B/)
 })
 
+test('同群同指令跨成員共用倒數，按發送時的校時週期進位，換碼不補發', async t => {
+  const ctx = await replies(t)
+  // 起點套用 +250 ms 偏移後距換碼 1 秒。第一次重複請求排到下一週期。
+  ctx.ask(a)
+  ctx.ask(a)
+  await ctx.tick(2000)
+  const fresh = ctx.sent[1].lines[0].parts[0]
+  assert.notEqual(fresh,ctx.sent[0].lines[0].parts[0])
+  assert.match(fresh,/^\d{8} \| 雲起時$/)
+  const random = t.mock.method(Math, 'random', () => 0)
+  await ctx.tick(17_250)
+  ctx.ask(a,'-A','3')
+  assert.deepEqual(ctx.sent.at(-1).lines,[{parts:['這個技能還沒有準備好，下個驗證碼還要 12 秒'],people:['3']}])
+  ctx.ask(b)
+  ctx.ask(a)
+  ctx.ask(a,'-B')
+  ctx.ask(a,'-A','4')
+  await ctx.tick(2000)
+  assert.equal(ctx.sent.at(-1).lines[0].parts[0],fresh)
+  random.mock.mockImplementation(() => 0.9)
+  await ctx.tick(2000)
+  const [notice, other] = ctx.sent.at(-1).lines
+  assert.deepEqual(notice,{parts:['你還不能這麼做，下個驗證碼還要 8 秒'],people:['2','4']})
+  assert.match(other.parts[0],/^\d{8} \| 雲起時$/)
+  await ctx.tick(7749)
+  ctx.ask(a)
+  assert.match(ctx.sent.at(-1).lines[0].parts[0], /還要 1 秒$/)
+  await ctx.tick(3000)
+  assert.equal(ctx.sent.length,6)
+  ctx.ask(a)
+  assert.match(ctx.sent.at(-1).lines[0].parts[0],/^\d{8} \| 雲起時$/)
+  assert.doesNotMatch(JSON.stringify(ctx.log), /技能|下個驗證碼|雲起時/)
+})
+
+test('換碼倒數只計入已受理且未被排除的行，重載或換號後忽略舊回執', async t => {
+  const ctx = await replies(t)
+  await ctx.tick(1000)
+  ctx.ask(b)
+  ctx.ask(a, '-A', '3')
+  ctx.ask(a, '-B', '3')
+  ctx.ask(a, '-B', '4')
+  ctx.host.allowed = (_, person) => person !== '3'
+  await ctx.tick(2000)
+  assert.equal(ctx.sent[1].lines.length,1)
+  assert.deepEqual(ctx.sent[1].lines[0].people,['4'])
+  assert.deepEqual(ctx.log.filter(r => r.meta?.group === a && r.kind !== 'received').map(r => [r.kind, r.meta.count]),
+    [['failed',undefined], ['accepted',2]])
+  ctx.ask(a)
+  ctx.ask(a, '-B')
+  await ctx.tick(2000)
+  assert.match(ctx.sent[2].lines[0].parts[0], /^\d{8} /)
+  assert.match(ctx.sent[2].lines[1].parts[0], /還要 26 秒$/)
+  const pending = Promise.withResolvers()
+  const send = t.mock.method(ctx.host, 'send')
+  send.mock.mockImplementationOnce(() => pending.promise)
+  ctx.ask(c)
+  await ctx.tick(2000)
+  await ctx.app.reload()
+  pending.resolve('accepted')
+  await ctx.tick(2000)
+  for (const group of [a,c]) {
+    ctx.ask(group)
+    assert.match(ctx.sent.at(-1).lines[0].parts[0], /^\d{8} /)
+    await ctx.tick(2000)
+  }
+  await ctx.connect('2')
+  await ctx.connect()
+  ctx.ask(a)
+  assert.equal(ctx.sent.at(-1).group, a)
+  assert.match(ctx.sent.at(-1).lines[0].parts[0], /^\d{8} /)
+})
+
+test('發送前查不到成員權限時不送出，恢復後可繼續處理請求', async t => {
+  const ctx = await replies(t, [guide])
+  const allowed = t.mock.method(ctx.host, 'allowed')
+  allowed.mock.mockImplementationOnce(() => { throw Error('宿主未就緒') })
+  ctx.ask(a)
+  await ctx.tick(2000)
+  assert.equal(ctx.sent.length, 0)
+  assert.equal(ctx.log.at(-1).kind, 'failed')
+  ctx.ask(a, guide.command)
+  await ctx.tick(0)
+  assert.deepEqual(ctx.sent[0].lines, [{ parts:[guide.reply], people:['2'] }])
+})
+
 test('兩類指令只接受追蹤群內他人發送、有 ID、完全相符的單行純文字', async t => {
   const ctx = await replies(t, [guide])
   for (const text of ['-A', guide.command]) {
@@ -627,6 +712,7 @@ test('斷線、換號及停用均清空兩類待發回覆，恢復後不補發',
 
 test('明確失敗、結果不明、逾時均不重送。逾時和換號後不採用晚到的回覆', async t => {
   const ctx = await replies(t)
+  await ctx.tick(1000)
   const timeout = Promise.withResolvers(), switched = Promise.withResolvers()
   const results = ['failed','unknown',timeout.promise,switched.promise]
   ctx.host.send = t.mock.fn(async () => results.shift())
@@ -639,6 +725,7 @@ test('明確失敗、結果不明、逾時均不重送。逾時和換號後不�
   switched.resolve('accepted')
   await ctx.tick(20000)
   assert.equal(ctx.host.send.mock.callCount(),4)
+  for (const call of ctx.host.send.mock.calls) assert.match(call.arguments[2][0].parts[0], /^\d{8} /)
   assert.deepEqual(ctx.log.filter(r => r.meta?.group && r.kind!=='received').map(r=>r.kind),['failed','unknown','unknown'])
 })
 

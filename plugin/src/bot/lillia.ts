@@ -149,11 +149,8 @@ export function createHost(ctx: Context): Host {
         || bot.status !== Status.ONLINE || bots.get(bot.sid) !== bot
         || !/^\d+$/.test(group) || !allowed(group)) return 'failed'
 
-      // 背景發送不經過事件範圍過濾。排隊期間可能改過成員限制。
       const content: h[] = []
       for (const { parts, people } of lines) {
-        const targets = people.filter(id => allowed(group, id))
-        if (!targets.length) continue
         if (content.length) content.push(h.text('\n'))
         for (const part of parts) {
           if (typeof part === 'string') content.push(h.text(part))
@@ -163,7 +160,7 @@ export function createHost(ctx: Context): Host {
             content.push(h.image(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), mime))
           }
         }
-        for (const id of targets) content.push(h.text(' '), h('at', { id }))
+        for (const id of people) content.push(h.text(' '), h('at', { id }))
       }
       if (!content.length) return 'failed'
       try {

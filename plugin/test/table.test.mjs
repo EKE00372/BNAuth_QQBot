@@ -85,13 +85,16 @@ test('RFC 6238 附錄 B 六組 SHA-1 範例、補零、跨週期及資料表釋�
   for (const [seconds, expected] of [
     [59,'94287082'], [1111111109,'07081804'], [1111111111,'14050471'],
     [1234567890,'89005924'], [2000000000,'69279037'], [20000000000,'65353130'],
-  ]) assert.equal(data.code('-A', seconds * 1000), expected)
+  ]) assert.equal(data.code('-A', data.cycle(seconds * 1000)), expected)
   for (const text of ['--A','-a','A']) assert.equal(data.code(text),undefined)
   assert.equal(JSON.stringify(data.state).includes(sample.secret),false)
   for (const offset of [250, -250]) {
     await data.load(async () => table([{ ...sample, alias:'A' }],offset))
-    assert.equal(data.code('-A',1111111110000 - offset - 1),'07081804')
-    assert.equal(data.code('-A',1111111110000 - offset),'14050471')
+    const last = data.cycle(1111111110000 - offset - 1), next = data.cycle(1111111110000 - offset)
+    assert.equal(last.seconds, 1)
+    assert.equal(next.seconds, 30)
+    assert.equal(data.code('-A', last),'07081804')
+    assert.equal(data.code('-A', next),'14050471')
   }
   const loading = data.load(async () => '{')
   assert.equal(data.code('-A'),undefined)

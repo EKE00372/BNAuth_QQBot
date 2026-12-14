@@ -3,6 +3,7 @@ import type { TableState } from '../contracts.js'
 
 type Summary = { count: number; offset: number }
 type Result = { errors: string[]; summary?: Summary }
+const periodMs = 30_000
 
 function object(x: unknown): x is Record<string, unknown> {
   return typeof x === 'object' && x !== null && !Array.isArray(x)
@@ -69,13 +70,18 @@ export class Table {
 
   has(command: string) { return this.offset !== undefined && this.keys.has(command) }
 
-  // RFC 6238。整批共用發送當下的時間，佇列不保留計算結果。
-  code(command: string, now = Date.now()): string | undefined {
-    const key = this.keys.get(command)
+  cycle(now = Date.now()) {
     const time = this.correctedTime(now)
-    if (!key || time === undefined || time < 0 || !Number.isSafeInteger(time)) return
+    if (time === undefined || time < 0 || !Number.isSafeInteger(time)) return
+    return { index: Math.floor(time / periodMs), seconds: Math.ceil((periodMs - time % periodMs) / 1000) }
+  }
+
+  // RFC 6238。整批共用發送當下的時間，佇列不保留計算結果。
+  code(command: string, cycle = this.cycle()): string | undefined {
+    const key = this.keys.get(command)
+    if (!key || !cycle) return
     const counter = Buffer.alloc(8)
-    counter.writeBigUInt64BE(BigInt(Math.floor(time / 30_000)))
+    counter.writeBigUInt64BE(BigInt(cycle.index))
     const digest = createHmac('sha1', key).update(counter).digest()
     const value = digest.readUInt32BE(digest[19] & 15) & 0x7fffffff
     return String(value % 100_000_000).padStart(8, '0')

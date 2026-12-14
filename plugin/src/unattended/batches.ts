@@ -6,10 +6,28 @@ export interface Batch { group: string; prefix: Prefix; lines: Map<string, Line>
 
 export class Batches {
   private readonly pending = new Map<string, Batch>()
+  private readonly issued = new Map<string, Set<string>>()
+  private cycle?: number
   private next = 0
 
   get first() { return this.pending.values().next().value }
   wait(now: number) { return Math.max(0, Math.ceil(this.next - now)) }
+
+  // 只記本週期已受理的指令。換週期或重載時捨棄舊集合，晚到回執不會寫入新集合。
+  issuedIn(group: string, cycle: number) {
+    if (cycle !== this.cycle) {
+      this.issued.clear()
+      this.cycle = cycle
+    }
+    let commands = this.issued.get(group)
+    if (!commands) {
+      commands = new Set()
+      this.issued.set(group, commands)
+    }
+    return commands
+  }
+
+  resetIssued() { this.issued.clear() }
 
   add(group: string, text: string, person: string, received: number) {
     const prefix = text[0] as Prefix
@@ -39,6 +57,11 @@ export class Batches {
     if (!prefix) return this.pending.clear()
     for (const [key, batch] of this.pending) if (batch.prefix === prefix) this.pending.delete(key)
   }
+}
+
+export function countdown(seconds: number) {
+  const hint = Math.random() < 0.5 ? '這個技能還沒有準備好' : '你還不能這麼做'
+  return hint + '，下個驗證碼還要 ' + seconds + ' 秒'
 }
 
 export function isRequest(event: Incoming): event is Incoming & { sender: string } {
