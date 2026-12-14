@@ -1,0 +1,200 @@
+// 額外的離線畫面驗收。開發機須有 Playwright 與 Chrome，執行 node tools/ui-check.mjs。
+// PLAYWRIGHT 可指定已安裝的套件路徑，UI_SHOTS 可指定既有的截圖目錄。
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { build } from 'esbuild'
+
+const playwright = process.env.PLAYWRIGHT || 'playwright'
+const require = createRequire(import.meta.url)
+const { chromium } = require(require.resolve(playwright, { paths: [import.meta.dirname, process.execPath] }))
+const shots = process.env.UI_SHOTS || process.argv[2]
+const bundle = await build({
+  entryPoints: ['src/webui/mount.ts'], bundle: true, write: false,
+  format: 'iife', globalName: 'qqbot', loader: { '.css': 'text' },
+})
+const browser = await chromium.launch({ channel: 'chrome', headless: true })
+try {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 688 }, locale: 'zh-TW', timezoneId: 'Asia/Taipei' })
+  page.setDefaultTimeout(4000)
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route('**/*', route => route.abort())
+  await page.setContent('<!doctype html><body style="margin:0"><div id="root"></div></body>')
+  await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  const mount = () => page.evaluate(version => {
+    const now = Date.parse('2026-12-14T18:33:23+08:00')
+    const groups = ['100000', '99999', '200000', '310002', '450000'].map((id, i) => ({
+      id, name: ['晚風遠征隊', '星霜公會', '週末開荒團', '湖畔釣魚社', ''][i],
+      restricted: i === 3, absent: i === 4,
+    }))
+    const messages = Array.from({ length: 20 }, (_, seq) => ({
+      seq, time: now - 10000 * (20 - seq), nickname: ['小明', '小華', '小鹿'][seq % 3],
+      text: (seq + 1) + ' ' + ['這週的時間表 [圖片]', '在這裡集合 👋', '週末見！'][seq % 3],
+    }))
+    const logs = Array.from({ length: 22 }, (_, i) => ({
+      group: i < 10 ? '99999' : '100000', time: now - 10000 * i, source: '群組',
+      stage: '接收', result: i === 5 ? '發送失敗' : '外掛已收到',
+    }))
+    let notify
+    const state = {
+      version, updated: now, qq: 'online', loading: 'idle', groups,
+      saved: ['99999', '100000'], active: ['99999', '100000'], watching: ['100000', '99999'],
+      configError: '', pending: false, chats: { 99999: messages, 100000: [] },
+      table: { status: 'ready', path: 'D:\\Bot\\QQBot\\alias.json', last: { count: 15, time: now }, errors: [] },
+      logError: false, unsaved: [], logRevision: 0,
+    }
+    window.session = state
+    window.send = patch => { Object.assign(state, patch); notify({ type: 'state', state: structuredClone(state) }) }
+    const api = {
+      subscribe(fn) {
+        notify = fn
+        window.notice = fn
+        window.send({})
+        return () => { window.released = true }
+      },
+      apply(ids) {
+        window.send({ pending: true, failed: undefined })
+        return new Promise(resolve => {
+          window.finish = ok => {
+            window.send(ok ? { pending: false, saved: ids, active: ids, watching: ids } : { pending: false, failed: ids })
+            resolve()
+          }
+        })
+      },
+      async refresh() { window.send({ loading: 'idle' }) },
+      async reload() {
+        window.send({ table: { ...state.table, status: 'error', errors: ['第 3 筆名稱為空。', '修復後請按「重新載入」。'] } })
+      },
+      async logGroups() { return ['99999', '100000'] },
+      async logs(query) {
+        if (window.readFailure) throw new Error()
+        const rows = logs.filter(row => (!query.group || row.group === query.group)
+          && (!query.from || row.time >= query.from && row.time <= query.to)
+          && (!query.search || (row.result + row.group).includes(query.search)))
+        return query.full ? rows : rows.slice(0, 10)
+      },
+    }
+    window.unmount = qqbot.mount(document.querySelector('#root'), api)
+  }, require('../package.json').version)
+  await mount()
+  const $ = selector => page.locator(selector)
+  const snap = async name => {
+    if (shots) await page.screenshot({ path: join(shots, name + '.png'), fullPage: true })
+  }
+  await snap('dashboard')
+  assert.equal(await $('#group').inputValue(), '99999')
+  assert.equal(await $('.stamp time').first().textContent(), '18:33:23')
+  assert.equal(await $('.line').count(), 20)
+  assert.deepEqual(await $('.group small').allTextContents(), ['99999','100000','200000','310002','450000'])
+  assert.equal(await $('.entry').count(), 10)
+  await $('.messages').evaluate(node => { node.scrollTop = 10 })
+  await $('.search input').fill('開荒')
+  await $('.group:visible').click()
+  assert.equal(await $('#amount').textContent(), '已選 3 / 5')
+  await $('.search input').clear()
+  await page.evaluate(() => send({ loading: 'error' }))
+  await $('#retry-list').click()
+  assert.equal(await $('#amount').textContent(), '已選 3 / 5')
+  await $('#apply').click()
+  assert.equal(await $('#feedback').textContent(), '套用中')
+  await $('#cancel').click()
+  await $('.group').first().click()
+  assert.equal(await $('#apply').isDisabled(), true)
+  await page.evaluate(() => finish(false))
+  assert.equal(await $('#apply').textContent(), '套用')
+  assert.equal(await $('.group input').first().isChecked(), false)
+  await $('.group').first().click()
+  assert.equal(await $('#apply').textContent(), '重試')
+  await $('#apply').click()
+  await page.evaluate(() => finish(true))
+  assert.equal(await $('#feedback').textContent(), '已生效')
+  await page.evaluate(() => {
+    // 套用回覆遺失，重新連線時服務端仍在處理。只看狀態確認結果。
+    window.notice({ type: 'disconnected' })
+    send({})
+  })
+  await $('#apply').click()
+  await page.evaluate(() => {
+    notice({ type: 'disconnected' })
+    send({ pending: true })
+    send({ pending: false })
+  })
+  assert.equal(await $('#apply').isEnabled(), true)
+  assert.equal(await $('#feedback').textContent(), '已生效')
+  await $('#reload').click()
+  assert.match(await $('#state').textContent(), /已停用/)
+  assert.equal(await $('.messages').evaluate(node => node.scrollTop), 10)
+  await page.evaluate(() => {
+    for (let i = 0; i < 2; i++) notice({ type: 'live', group: '99999', chat: { ...session.chats['99999'][0], text: '<img src=x>' } })
+  })
+  assert.equal(await $('.line').count(), 22)
+  assert.equal(await $('.line img').count(), 0)
+  await $('#group').selectOption('100000')
+  await $('#group').selectOption('99999')
+  assert.equal(await $('.line').count(), 20)
+  await $('.activity .date').fill('2026-12-12')
+  assert.equal(await $('.events').textContent(), '查無處理紀錄')
+  await $('.activity .reset').click()
+  await $('.activity .scope').selectOption('100000')
+  assert.equal(await $('.entry').count(), 10)
+  await $('#all').click()
+  assert.equal(await $('tbody tr').count(), 12)
+  await $('#search').fill('發送失敗')
+  await $('#none').waitFor()
+  await $('#search').fill('外掛已收到')
+  await $('tbody tr').first().waitFor()
+  await page.evaluate(() => send({
+    loading: 'error', logError: true,
+    unsaved: [{ time: session.updated, source: '資料表', stage: '重新載入', result: '載入失敗' }],
+  }))
+  assert.equal(await $('tbody tr').count(), 14)
+  assert.equal(await $('#search').isDisabled(), true)
+  await snap('journal')
+  await $('#close').click()
+  assert.equal(await $('#all').isDisabled(), true)
+  assert.equal(await $('.entry').count(), 11)
+  for (const width of [1200, 1024, 940, 939, 768, 390, 345]) {
+    await page.setViewportSize({ width, height: 720 })
+    await snap('error-' + width)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+  }
+  await page.setViewportSize({ width: 1200, height: 688 })
+  await page.evaluate(() => send({ logError: false, logRevision: 1, unsaved: [] }))
+  assert.equal(await $('.entry').count(), 10)
+  assert.equal(await $('.activity .scope').inputValue(), '100000')
+  await page.evaluate(() => { window.readFailure = true; send({ logRevision: 2 }) })
+  assert.equal(await $('.events').textContent(), '日誌讀取失敗')
+  await page.evaluate(() => send({
+    qq: 'offline', configError: '設定檔損毀，請修復。',
+    groups: [], saved: [], active: [], watching: [], chats: {},
+  }))
+  assert.equal(await $('#groups-state').textContent(), '尚未連線')
+  assert.equal(await $('.messages').textContent(), '尚未選擇追蹤群組')
+  assert.equal(await $('#apply').isDisabled(), true)
+  await page.evaluate(() => notice({ type: 'disconnected' }))
+  assert.deepEqual(await $('.lamp').allTextContents(), ['未知', '未知', '連線中斷'])
+  await page.evaluate(() => notice({ type: 'occupied' }))
+  assert.equal(await $('#unavailable').textContent(), 'QQBot 後台已開啟。')
+  assert.equal(await $('main').count(), 0)
+  await page.evaluate(() => window.unmount())
+  assert.equal(await page.evaluate(() => window.released), true)
+  await page.evaluate(() => {
+    const root = document.querySelector('#root')
+    root.style.margin = '76px 0 0 182px'
+    const snapshot = { ...session, loading: 'idle', configError: '', table: { path: session.table.path, status: 'error', errors: ['找不到資料表。'] } }
+    window.unmount = qqbot.mount(root, {
+      subscribe(fn) { fn({ type: 'state', state: snapshot }); return () => {} },
+      async logGroups() { return [] }, async logs() { return [] },
+    })
+  })
+  assert.equal(await $('#feedback').textContent(), '尚未選擇追蹤群組')
+  assert.equal(await $('#state').textContent(), '資料表未載入')
+  assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
+  await snap('first-start')
+  await page.evaluate(() => window.unmount())
+  assert.deepEqual(errors, [])
+  console.log('Chrome', browser.version(), '單頁後台離線畫面驗收通過')
+} finally {
+  await browser.close()
+}

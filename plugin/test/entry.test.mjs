@@ -1,0 +1,104 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, realpath } from 'node:fs/promises'
+import { join, basename, dirname, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { createTestApp } from '@luckylillia-dev/plugin-sdk/testing'
+import { spawnSync } from 'node:child_process'
+import { lock } from '../lib/bot/lock.js'
+
+const id = () => randomBytes(16).toString('hex')
+const root = resolve('.build')
+const entry = 'lib/index.js'
+
+async function folder(t) {
+  await mkdir(root, {recursive:true})
+  const dir = await mkdtemp(join(root, 'test-'))
+  t.after(async () => {
+    assert.equal(dirname(await realpath(dir)), await realpath(root))
+    assert.match(basename(dir), /^test-[\w-]+$/)
+    await rm(dir, {recursive:true})
+  })
+  return dir
+}
+
+test('兩個實例同時啟用只有一個成功。持有者停用或結束程序後可重開', async t => {
+  const dir = await folder(t)
+  const results = await Promise.allSettled([lock(dir), lock(dir)])
+  const accepted = results.filter(s => s.status === 'fulfilled')
+  for (const result of accepted) await result.value()
+  assert.equal(accepted.length, 1)
+  assert.match(results.find(s => s.status === 'rejected').reason.message, /QQBot 已在其他實例運行。/)
+  const child = spawnSync(process.execPath, ['--input-type=module','-e',
+    'import { lock } from "./lib/bot/lock.js"; await lock(process.argv[1]); process.exit(0)',dir],
+    {windowsHide:true, encoding:'utf8'})
+  assert.equal(child.status, 0, child.stderr)
+  if (process.platform === 'win32') await (await lock(dir))()
+})
+
+test('SDK 載入入口，後台單開、重連、離開、重開及實例間讀回選群', async t => {
+  const dir = await folder(t)
+  const dest = join(dir, 'plugin', entry)
+  await mkdir(dirname(dest), {recursive:true})
+  await copyFile(entry, dest)
+  const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+  const plugin = await import(pathToFileURL(dest).href)
+  assert.deepEqual(plugin.inject, pkg.llbot.service.required)
+
+  const sdk = await createTestApp()
+  const stops = []
+  let page
+  const ctx = {
+    bots: sdk.ctx.bots, on: sdk.ctx.on.bind(sdk.ctx),
+    effect(make) { stops.push(make()) },
+    webuiServer: {
+      route(prefix, value) { assert.equal(prefix, '/api/bnauth-qqbot'); page = value }
+    },
+  }
+  const request = (pageId, op, data) => page.fetch(new Request('http://localhost/api/bnauth-qqbot/' + op, {
+    method: 'POST', body: data === undefined ? undefined : JSON.stringify(data),
+    headers:{ 'x-qqbot-page':pageId },
+  }))
+  t.after(async () => {
+    for (const stop of stops) await stop()
+    await sdk.dispose()
+  })
+  await plugin.apply(ctx)
+  await assert.rejects(plugin.apply(ctx), /QQBot 已在其他實例運行/)
+  const first = id(), other = id()
+  const read = async token => {
+    const stream = await request(token, 'watch')
+    assert.equal(stream.status,200)
+    const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader()
+    const data = JSON.parse((await reader.read()).value)
+    assert.equal(data.notice.state.version, pkg.version)
+    assert.equal(data.notice.state.table.path, join(dir,'alias.json'))
+    return { reader, state: data.notice.state }
+  }
+  const { reader, state } = await read(first)
+  assert.deepEqual(state.active, [])
+  assert.equal(state.qq,'offline')
+  for (const route of ['watch','apply','refresh','groups','reload','logs','close']) {
+    assert.equal((await request(other,route,[])).status,409)
+  }
+  assert.equal((await readdir(dir)).includes('config.json'),false)
+  assert.equal((await request(first,'apply',['10','2'])).status,200)
+  await reader.cancel()
+  assert.equal((await request(other,'watch')).status,409)
+  assert.deepEqual((await read(first)).state.saved,['2','10'])
+  await request(first,'close')
+  assert.deepEqual((await read(other)).state.active,['2','10'])
+  assert.equal((await request(first,'apply',[])).status,409)
+  await stops.pop()()
+  assert.equal((await request(other,'logs',{})).status,404)
+  await plugin.apply(ctx)
+  assert.deepEqual((await read(first)).state.saved,['2','10'])
+  assert.equal((await request(first,'apply',[])).status,200)
+  await stops.pop()()
+  assert.equal(await readFile(join(dir,'config.json'),'utf8'),'[]')
+  const files = await readdir(join(dir,'logs'))
+  assert.equal(files.length,1)
+  const text = await readFile(join(dir,'logs',files[0]),'utf8')
+  assert.equal(text.match(/已啟動/g).length,1)
+})

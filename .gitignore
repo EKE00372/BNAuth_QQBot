@@ -1,0 +1,42 @@
+# 本機工作檔、宿主與解壓後的運行目錄
+/.self/
+.build/
+/LuckyLillia.zip
+/LuckyLillia-Desktop-*.zip
+/LuckyLillia-Desktop-*/
+/LuckyLilliaBot/
+/QQBot/
+/QQBot-Test-*/
+
+# 套件、編譯、測試與打包產物
+node_modules/
+/plugin/lib/
+dist/
+coverage/
+*.tsbuildinfo
+bnauth-qqbot-*.zip
+.QQBOT_SIMULATION/
+
+# 本機設定、日誌與運行時使用的詩句
+/data/
+/plugin/data/
+logs/
+*.log
+*.log.tmp
+.env
+.env.*
+!.env.example
+auth_token.txt
+config.cfg
+config.json
+config.json.*
+poem.txt
+!/plugin/assets/poem.txt
+
+# 本機示範資料、備份及單筆匯出檔
+alias.json
+alias.json.*
+*.bnauth
+.BNAuth.bnauth.*
+/*.xml
+/plugin/*.xml

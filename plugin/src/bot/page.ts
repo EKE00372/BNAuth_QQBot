@@ -1,0 +1,93 @@
+import type { Coordinator, Services } from '../coordinator.js'
+import type { LogQuery, Notice } from '../contracts.js'
+import { groupIds } from './files.js'
+
+export const prefix = '/api/bnauth-qqbot'
+const reply = (data: unknown = null) => Response.json({ success: true, data })
+const refuse = (status = 409) => Response.json({ success: false }, { status })
+const encoder = new TextEncoder()
+
+// 單一串流代表目前頁面。短暫斷線只解除訂閱，保留所有權及既有暫存。
+export class Page {
+  private owner?: string
+  private stream?: ReadableStreamDefaultController<Uint8Array>
+  private expire?: NodeJS.Timeout
+  private ping?: NodeJS.Timeout
+  private closed = false
+  private revision = 0
+
+  constructor(private readonly app: Coordinator, private readonly services: Services) {}
+
+  private disconnect(release: boolean) {
+    clearTimeout(this.expire)
+    clearInterval(this.ping)
+    const channel = this.stream
+    this.stream = undefined
+    try { channel?.close() } catch { /* 已由瀏覽器關閉。 */ }
+    this.app.detach(release)
+    if (release) this.owner = undefined
+    else this.expire = setTimeout(() => this.disconnect(true), 15_000)
+  }
+
+  private watch(id: string, request: Request) {
+    if (this.owner && this.owner !== id) return refuse()
+    if (this.stream) this.disconnect(false)
+    clearTimeout(this.expire)
+    this.owner = id
+    let channel: ReadableStreamDefaultController<Uint8Array>
+    const end = () => { if (this.stream === channel) this.disconnect(false) }
+    const data = new ReadableStream<Uint8Array>({
+      start: controller => { channel = this.stream = controller },
+      cancel: end
+    })
+    request.signal.addEventListener('abort', end, { once: true })
+    const send = (message: string) => {
+      if (this.stream !== channel) return
+      try { channel.enqueue(encoder.encode(message + '\n')) } catch { end() }
+    }
+    const deliver = (notice: Notice) => send(JSON.stringify({ revision: ++this.revision, notice }))
+    this.ping = setInterval(() => send(''), 15000)
+    void this.app.open(deliver, () => this.stream === channel).catch(end)
+    return new Response(data, { headers: {
+      'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform',
+      'X-Accel-Buffering': 'no'
+    } })
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    if (this.closed || request.method !== 'POST') return refuse(404)
+    const path = new URL(request.url).pathname
+    const id = request.headers.get('x-qqbot-page')
+    if (!id || !/^[a-f0-9]{32}$/.test(id)) return refuse(400)
+    if (path === prefix + '/watch') return this.watch(id, request)
+    if (id !== this.owner) return refuse()
+    if (path === prefix + '/close') { this.disconnect(true); return reply() }
+    const channel = this.stream
+    if (!channel) return refuse()
+    let input: unknown
+    try { input = await request.json() } catch { return refuse(400) }
+    if (this.stream !== channel) return refuse()
+    try {
+      switch (path) {
+        case prefix + '/apply': await this.app.apply(groupIds(input)); break
+        case prefix + '/refresh': await this.app.refresh(); break
+        case prefix + '/reload': await this.app.reload(); break
+        case prefix + '/groups':
+        case prefix + '/logs': {
+          if (this.services.journal.missing.length) return refuse(503)
+          const result = path.endsWith('/groups') ? await this.services.journal.groups()
+            : await this.services.journal.query((input ?? {}) as LogQuery)
+          return this.stream === channel ? reply(result) : refuse()
+        }
+        default: return refuse(404)
+      }
+      if (this.stream !== channel) return refuse()
+      return reply({ revision: ++this.revision, notice: { type: 'state', state: this.app.snapshot() } })
+    } catch { return refuse(500) }
+  }
+
+  dispose() {
+    this.closed = true
+    this.disconnect(true)
+  }
+}
