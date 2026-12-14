@@ -1,13 +1,13 @@
 {
   "name": "bnauth-qqbot",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
   "files": [
     "lib"
   ],
-  "description": "選擇追蹤群組、監看群聊、查閱處理紀錄及檢查本機資料表。",
+  "description": "監看追蹤群組，依本機資料表回覆對齊用的八位碼及詩句，並記錄處理結果。",
   "llbot": {
     "title": "BNAuth QQBot",
     "webui": "lib/webui/index.js",

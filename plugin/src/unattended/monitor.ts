@@ -39,17 +39,16 @@ export class Monitor {
     const ids = new Set([...(this.joined?.keys() ?? []), ...active, ...saved])
     const blocked = new Set([...ids].filter(id => !allowed(id)))
     const watching = active.filter(id => !blocked.has(id) && this.joined?.has(id))
-    for (const id of this.watching) {
-      if (!watching.includes(id)) {
-        this.histories.delete(id)
-        this.seen.delete(id)
-      }
+    const removed = this.watching.filter(id => !watching.includes(id))
+    for (const id of removed) {
+      this.histories.delete(id)
+      this.seen.delete(id)
     }
     const lifted = [...this.blocked].some(id => ids.has(id) && !blocked.has(id))
     this.blocked = blocked
     this.watching = watching
     this.active = active
-    return lifted
+    return { lifted, removed }
   }
 
   rows(saved: string[]): GroupRow[] {
@@ -62,13 +61,14 @@ export class Monitor {
 
   receive(event: Incoming, visible: boolean): Chat | true | undefined {
     const { id, group, account, time, text, nickname } = event
-    if (!visible || !text || !this.online || account !== this.account || !this.watching.includes(group)) return
+    if (!text || !this.online || account !== this.account || !this.watching.includes(group)) return
     if (id) {
       const ids = this.seen.get(group) ?? new Set<string>()
       if (ids.has(id)) return
       ids.add(id)
       this.seen.set(group, ids)
     }
+    if (!visible) return true
     const chat = { time, nickname, text, seq: ++this.seq }
     if (!id) return chat
     const rows = this.histories.get(group) ?? []
@@ -82,9 +82,9 @@ export class Monitor {
     return Object.fromEntries(Array.from(this.histories, ([key, rows]) => [key, rows.slice()]))
   }
 
+  // 關閉後台只釋放聊天內容，仍須辨認宿主重送的請求。
   clearChats() {
     this.histories.clear()
-    this.seen.clear()
   }
 
   dispose() {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate as settled } from 'node:timers/promises'
 import { Coordinator } from '../lib/coordinator.js'
+import { table, rows } from './fixtures/tables.mjs'
 
 const a = '99999', b = '100000', c = '200000'
 const sample = [{ id: b, name: '同名' }, { id: a, name: '同名' }, { id: c }]
@@ -13,6 +14,7 @@ async function scenario(t, selected = [a, b]) {
   const blocked = new Set()
   const notices = []
   const log = []
+  const sent = []
   let selection = selected
   const host = {
     subscribe(receiver) {
@@ -22,6 +24,10 @@ async function scenario(t, selected = [a, b]) {
     },
     async groups() { return sample },
     allowed(id) { return !blocked.has(id) },
+    async send(account, group, lines) {
+      sent.push({ account, group, lines, at: Date.now() })
+      return 'accepted'
+    },
   }
   const services = {
     version: 'test',
@@ -46,7 +52,7 @@ async function scenario(t, selected = [a, b]) {
     return subscribers.values().next().value
   }
   const ctx = {
-    host, services, log, notices, subscribers, blocked, receiver,
+    host, services, log, sent, notices, subscribers, blocked, receiver,
     deliver: notice => notices.push(notice),
     async start() {
       this.app = new Coordinator(host, services)
@@ -64,7 +70,7 @@ async function scenario(t, selected = [a, b]) {
     state() { return this.app.snapshot() },
     message(group, id, extra) {
       receiver().message({ account: '1', group, id, text: '訊息', nickname: '測試',
-        self: false, time: 42, ...extra })
+        self: false, sender:'2', plain:true, time: 42, ...extra })
     },
   }
   t.after(() => ctx.app.stop())
@@ -357,4 +363,137 @@ test('連續開關後台 20 次、重載 10 次，舊後台不再更新，訂閱
   }
   assert.equal(ctx.log.filter(r => r.kind === 'stop').length, 10)
   assert.equal(ctx.log.filter(r => r.kind === 'connected').length, 11)
+})
+
+async function replies(t) {
+  const ctx = await scenario(t, [a,b,c])
+  const start = 1111111108750
+  t.mock.timers.enable({ apis: ['Date','setTimeout'], now: start })
+  t.mock.method(performance, 'now', () => Date.now() - start)
+  const data = rows(2)
+  data[0].alias = 'A'
+  data[0].secret = Buffer.from('12345678901234567890').toString('hex')
+  data[1].alias = '-B'
+  ctx.services.readTable = async () => table(data, 250)
+  await ctx.app.reload()
+  await ctx.show()
+  let next = 0
+  ctx.ask = (group, text = '-A', sender = '2') => ctx.message(group, String(++next), { text, sender })
+  ctx.tick = async ms => { t.mock.timers.tick(ms); await settled() }
+  return ctx
+}
+
+test('跨核心同群合併、逐行提及、跨群排隊，發送才按當下週期生成。後台關閉仍處理', async t => {
+  const ctx = await replies(t)
+  ctx.ask(c)
+  assert.deepEqual(ctx.sent[0].lines, [{text:'07081804 | 雲起時', people:['2']}])
+  await ctx.tick(200)
+  ctx.ask(a)
+  ctx.ask(a)
+  ctx.ask(a,'-A','3')
+  await ctx.tick(100)
+  ctx.ask(b,'-B')
+  await ctx.tick(100)
+  ctx.ask(a,'-B')
+  ctx.message(a,'2',{text:'-A'})
+  assert.equal(ctx.state().chats[a].length,4)
+  ctx.app.detach(false)
+  await ctx.tick(1599)
+  assert.equal(ctx.sent.length,1)
+  await ctx.tick(1)
+  assert.equal(ctx.sent[1].lines.length,2)
+  assert.deepEqual(ctx.sent[1].lines[0],{text:'14050471 | 雲起時',people:['2','3']})
+  assert.match(ctx.sent[1].lines[1].text,/^[0-9]{8} [|] 雲起時$/)
+  assert.deepEqual(ctx.sent[1].lines[1].people,['2'])
+  const result = ctx.log.find(row => row.kind === 'accepted' && row.meta.group === a)
+  assert.deepEqual(result.meta,{group:a,received:ctx.sent[0].at+200,count:4})
+  ctx.app.detach(true)
+  ctx.message(a,'2',{text:'-A'})
+  ctx.ask(a)
+  await ctx.tick(2000)
+  await ctx.tick(2000)
+  assert.deepEqual(ctx.sent.map(v => [v.group,v.at-ctx.sent[0].at]),[[c,0],[a,2000],[b,4000],[a,6000]])
+  assert.equal(ctx.log.filter(row=>row.kind==='received').length,7)
+  assert.deepEqual(ctx.state().chats, {})
+  assert.doesNotMatch(JSON.stringify(ctx.log),/雲起時|07081804|14050471|-A|-B/)
+})
+
+test('只處理完整純文字。有圖、空白、無 ID、自己的訊息和沒有請求人均不入列', async t => {
+  const ctx = await replies(t)
+  for (const text of ['-a','-A -B','-A\n-B','-A\n','-A ',' -A','- A','-A\t','-A　','--B']) ctx.ask(a,text)
+  ctx.message(a,'img',{text:'-A',plain:false})
+  ctx.message(a,'self',{text:'-A',self:true})
+  ctx.message(a,'other',{text:'-A',sender:undefined})
+  for (const id of ['', undefined]) ctx.message(a,id,{text:'-A'})
+  ctx.ask('300000')
+  assert.equal(ctx.sent.length,0)
+  ctx.ask(a)
+  assert.equal(ctx.sent.length,1)
+  await ctx.tick(4000)
+  assert.equal(ctx.sent.length,1)
+})
+
+test('套用移除、退群及宿主排除只清該群，其餘群仍遵守原間隔', async t => {
+  const ctx = await replies(t)
+  for (const action of ['apply','leave','scope']) {
+    ctx.ask(c)
+    ctx.ask(a)
+    ctx.ask(b)
+    if (action === 'apply') await ctx.app.apply([b,c])
+    if (action === 'leave') { ctx.host.groups = async () => sample.filter(g => g.id !== a); await ctx.app.refresh() }
+    if (action === 'scope') { ctx.blocked.add(a); ctx.receiver().scope() }
+    ctx.blocked.clear()
+    ctx.host.groups = async () => sample
+    await ctx.app.apply([a,b,c])
+    await ctx.app.refresh()
+    await ctx.tick(1999)
+    assert.equal(ctx.sent.at(-1).group,c)
+    await ctx.tick(1)
+    assert.equal(ctx.sent.at(-1).group,b)
+    await ctx.tick(2000)
+  }
+  assert.deepEqual(ctx.sent.map(v=>v.group),[c,b,c,b,c,b])
+})
+
+test('斷線、換號、重讀成功或失敗及停用均清空佇列，恢復後不補發', async t => {
+  const ctx = await replies(t)
+  const read = ctx.services.readTable
+  for (const op of ['offline','switch','load','error','stop']) {
+    ctx.ask(c)
+    ctx.ask(a)
+    ctx.ask(b)
+    if (op === 'offline') { await ctx.connect('1',false); await ctx.connect() }
+    if (op === 'switch') { await ctx.connect('2'); await ctx.connect() }
+    if (op === 'load' || op === 'error') {
+      if (op === 'error') ctx.services.readTable = async () => '{'
+      const loading = ctx.app.reload()
+      ctx.ask(a)
+      await loading
+      if (op === 'error') {
+        ctx.ask(b)
+        ctx.services.readTable = read
+        await ctx.app.reload()
+      }
+    }
+    if (op === 'stop') await ctx.app.stop()
+    await ctx.tick(6000)
+  }
+  assert.deepEqual(ctx.sent.map(v=>v.group),[c,c,c,c,c])
+})
+
+test('明確失敗、結果不明、逾時均不重送。逾時和換號後不採用晚到的回覆', async t => {
+  const ctx = await replies(t)
+  const timeout = Promise.withResolvers(), switched = Promise.withResolvers()
+  const results = ['failed','unknown',timeout.promise,switched.promise]
+  ctx.host.send = t.mock.fn(async () => results.shift())
+  for (let i=0; i<3; ++i) { ctx.ask(a); await ctx.tick(2000) }
+  await ctx.tick(15000)
+  timeout.resolve('accepted')
+  ctx.ask(a)
+  await ctx.connect('2')
+  await ctx.connect()
+  switched.resolve('accepted')
+  await ctx.tick(20000)
+  assert.equal(ctx.host.send.mock.callCount(),4)
+  assert.deepEqual(ctx.log.filter(r => r.meta?.group && r.kind!=='received').map(r=>r.kind),['failed','unknown','unknown'])
 })

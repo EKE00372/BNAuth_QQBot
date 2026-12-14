@@ -1,9 +1,10 @@
-import type { Connection, Host, Incoming, LogEntry, LogQuery, Notice, Snapshot } from './contracts.js'
+import type { Connection, Host, Incoming, LogEntry, LogQuery, Notice, ReplyLine, SendResult, Snapshot } from './contracts.js'
+import { Batches, isRequest } from './unattended/batches.js'
 import { Monitor } from './unattended/monitor.js'
 import { Table } from './authenticator/table.js'
 
 type Event = 'stop' | 'connected' | 'online' | 'offline' | 'saved' | 'saveFailed' |
-  'applyFailed' | 'loaded' | 'loadFailed' | 'reloaded' | 'reloadFailed'
+  'applyFailed' | 'loaded' | 'loadFailed' | 'reloaded' | 'reloadFailed' | 'received' | SendResult
 
 export interface Services {
   version: string
@@ -23,6 +24,9 @@ const equal = (a: string[], b: string[]) => a.length === b.length && a.every((id
 export class Coordinator {
   private readonly monitor = new Monitor()
   private readonly table: Table
+  private readonly batches = new Batches()
+  private wake?: NodeJS.Timeout
+  private readonly receipts = new Set<NodeJS.Timeout>()
   private unsubscribe?: () => void
   private request?: AbortController
   private view?: (event: Notice) => void
@@ -64,13 +68,18 @@ export class Coordinator {
   }
 
   private reconcile(next?: string[]) {
-    return this.monitor.reconcile(id => this.host.allowed(id), this.saved, next)
+    const { lifted, removed } = this.monitor.reconcile(id => this.host.allowed(id), this.saved, next)
+    for (const group of removed) this.batches.remove(group)
+    if (this.wake && !this.batches.size) this.cancelQueue()
+    return lifted
   }
 
   private connection(info: Connection) {
     if (this.closed) return
     const before = this.monitor.qq
     const switched = this.monitor.account !== info.account
+    if (!info.online || switched) this.cancelQueue()
+    if (switched) this.cancelReceipts()
     this.request?.abort()
     this.monitor.connection(info)
     this.reconcile()
@@ -103,10 +112,68 @@ export class Coordinator {
 
   private message(event: Incoming) {
     if (this.closed) return
+    const candidate = isRequest(event)
+    if (!this.view && !candidate) return
     const result = this.monitor.receive(event, !!this.view)
     if (!result) return
     if (result !== true) this.view?.({ type: 'live', group: event.group, chat: result })
     else this.publish()
+    if (!candidate || !this.table.has(event.text)) return
+    const received = Date.now()
+    void this.record('received', { group: event.group, received })
+    this.batches.add(event.group, event.text, event.sender, received)
+    this.dispatch()
+  }
+
+  private cancelQueue() {
+    clearTimeout(this.wake)
+    this.wake = undefined
+    this.batches.clear()
+  }
+
+  private cancelReceipts() {
+    for (const timer of this.receipts) clearTimeout(timer)
+    this.receipts.clear()
+  }
+
+  // 間隔看單調時鐘，對齊碼看發送當下的系統時間。閒置時沒有輪詢。
+  private dispatch() {
+    if (this.wake || !this.batches.size) return
+    const now = performance.now()
+    const batch = this.batches.take(now)
+    if (batch) {
+      const { group, count, received } = batch
+      const time = Date.now()
+      const lines: ReplyLine[] = []
+      const poems = this.services.poems
+      for (const { text, people } of batch.lines) {
+        const code = this.table.code(text, time)
+        if (!code) continue
+        const poem = poems[Math.floor(Math.random() * poems.length)]
+        lines.push({ text: code + ' | ' + poem, people })
+      }
+      const meta = { group, received, count: count > 1 ? count : undefined }
+      if (lines.length) this.send(lines, meta)
+      else void this.record('failed', meta)
+    }
+    if (this.batches.size && !this.wake) {
+      this.wake = setTimeout(() => {
+        this.wake = undefined
+        this.dispatch()
+      }, this.batches.wait(performance.now()))
+    }
+  }
+
+  private send(lines: ReplyLine[], meta: { group: string; received: number; count?: number }) {
+    // 每筆送出只接受一次結果，換號、停用或已逾時均忽略晚到的回執。
+    const finish = (result: SendResult) => {
+      if (!this.receipts.delete(timer)) return
+      clearTimeout(timer)
+      void this.record(result, meta)
+    }
+    const timer = setTimeout(() => finish('unknown'), 15_000)
+    this.receipts.add(timer)
+    void this.host.send(this.monitor.account, meta.group, lines).then(finish, () => finish('unknown'))
   }
 
   private async verify() {
@@ -163,6 +230,7 @@ export class Coordinator {
   reload(initial = false): Promise<void> {
     if (this.closed) return Promise.resolve()
     if (this.loadingTable) return this.loadingTable
+    this.cancelQueue()
     const task = this.table.load(() => this.services.readTable())
     this.loadingTable = task.then(async () => {
       if (this.closed) return
@@ -192,6 +260,8 @@ export class Coordinator {
   async stop() {
     if (this.closed) return
     this.closed = true
+    this.cancelQueue()
+    this.cancelReceipts()
     this.request?.abort()
     this.unsubscribe?.()
     this.detach(true)

@@ -1,9 +1,9 @@
-import { type Bot, type Bots, type Context, type Session } from '@luckylillia-dev/plugin-sdk'
+import { h, type Bot, type Bots, type Context, type Session } from '@luckylillia-dev/plugin-sdk'
 import { Status } from '@satorijs/protocol'
-import type { Group, Host, Incoming } from '../contracts.js'
+import type { Group, Host, Incoming, SendResult } from '../contracts.js'
 
 // v9.0.13 的 BotsService 公開方法與事件尚未列入 SDK 1.2.0 的型別。
-type GroupPlace = Pick<Session, 'platform' | 'selfId' | 'guildId' | 'channelId' | 'isDirect'>
+type GroupPlace = Pick<Session, 'platform' | 'selfId' | 'guildId' | 'channelId' | 'isDirect' | 'userId'>
 type ScopedBots = Bots & {
   ownerOf?(ctx: Context): string | undefined
   allows?(ctx: Context, place: GroupPlace): boolean
@@ -37,10 +37,14 @@ function incoming(session: Session): Incoming | undefined {
   if (!group || !/^\d+$/.test(group)) return
   const { member, user } = session.event
   const nickname = member?.nick || user?.nick || user?.name || member?.user?.nick || member?.user?.name
+  const text = displayText(session.elements)
+  // Satori 解析元素時會剝除首尾換行。核對原始標記，以免顯示文字恰好等於指令。
+  const plain = !session.event.message?.quote && session.elements.length > 0
+    && session.elements.every(part => part.type === 'text') && h.escape(text) === session.content
   return {
     account: session.selfId, group, id: session.messageId,
     nickname: nickname || session.userId || '未知',
-    text: displayText(session.elements), time: session.timestamp,
+    text, plain, sender: session.userId, time: session.timestamp,
     self: session.userId === session.selfId,
   }
 }
@@ -50,6 +54,12 @@ export function createHost(ctx: Context): Host {
   let current: Bot | undefined
   let account = ''
   let online = false
+
+  function allowed(group: string, userId?: string) {
+    return bots.allows?.(ctx, {
+      platform: 'ntqq', selfId: account, guildId: group, channelId: group, isDirect: false, userId,
+    }) ?? true
+  }
 
   return {
     subscribe(receiver) {
@@ -128,10 +138,32 @@ export function createHost(ctx: Context): Host {
       return [...rows.values()]
     },
 
-    allowed(group) {
-      return bots.allows?.(ctx, {
-        platform: 'ntqq', selfId: account, guildId: group, channelId: group, isDirect: false,
-      }) ?? true
+    allowed,
+
+    async send(requested, group, lines): Promise<SendResult> {
+      const bot = current
+      if (!bot || !online || requested !== account || bot.selfId !== requested
+        || bot.status !== Status.ONLINE || bots.get(bot.sid) !== bot
+        || !/^\d+$/.test(group) || !allowed(group)) return 'failed'
+
+      // 背景發送不經過事件範圍過濾。排隊期間可能改過成員限制。
+      const content: h[] = []
+      for (const { text, people } of lines) {
+        const targets = people.filter(id => allowed(group, id))
+        if (!targets.length) continue
+        if (content.length) content.push(h.text('\n'))
+        content.push(h.text(text))
+        for (const id of targets) content.push(h.text(' '), h('at', { id }))
+      }
+      if (!content.length) return 'failed'
+      try {
+        const result = await bot.sendMessage(group, content)
+        return Array.isArray(result) && result.some(message => message?.id) ? 'accepted' : 'unknown'
+      } catch (error) {
+        // NTQQ 可能已送出但未等到自己的群訊息回傳。
+        if (!(error instanceof Error) || /timeout|timed out|超时|逾時|ECONNRESET|aborted/i.test(error.name + ' ' + error.message)) return 'unknown'
+        return 'failed'
+      }
     },
   }
 }

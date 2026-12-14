@@ -5,8 +5,10 @@ export interface GroupRow extends Group { restricted: boolean; absent: boolean }
 export interface Chat { time: number; nickname: string; text: string; seq: number }
 export interface Incoming {
   account: string; group: string; id?: string; nickname: string; text: string
-  time: number; self: boolean
+  time: number; self: boolean; sender?: string; plain: boolean
 }
+export interface ReplyLine { text: string; people: string[] }
+export type SendResult = 'accepted' | 'failed' | 'unknown'
 export interface Connection { account: string; online: boolean }
 export interface Receiver {
   connection(value: Connection): void
@@ -18,6 +20,7 @@ export interface Host {
   subscribe(receiver: Receiver): () => void
   groups(account: string, signal: AbortSignal): Promise<Group[]>
   allowed(group: string): boolean
+  send(account: string, group: string, lines: ReplyLine[]): Promise<SendResult>
 }
 export interface LogEntry {
   time: number; source: string; stage: string; result: string

@@ -35,6 +35,7 @@ test('SDK 旁路可收到被前置外掛消費的群訊息，只取顯示文字�
   assert.equal(consumed.mock.callCount(), 3)
   assert.deepEqual(messages, [{
     account: '10001', group: '99999', id: 'message-3', nickname: '群名片',
+    sender: '10002', plain: false,
     text: '😀[圖片]中[檔案][語音]尾', time: 1234567890, self: false,
   }])
   await bot.receive('自己的訊息', { ...group, userId: '10001' })
@@ -46,6 +47,57 @@ test('SDK 旁路可收到被前置外掛消費的群訊息，只取顯示文字�
   await bot.receive('不再監看', group)
   assert.equal(messages.length, 4)
   assert.deepEqual(bot.sent, [])
+})
+
+test('SDK 保留指令原文，首尾換行、混合元素及兩種引用均不能當成純文字', async t => {
+  const { app, host, receiver, messages } = await setup(t)
+  const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
+  const close = host.subscribe(receiver)
+  const group = { guildId: '99999', userId: '10002' }
+  await bot.receive('-A&amp;&lt;B&gt;', group)
+  assert.equal(messages.at(-1).text, '-A&<B>')
+  assert.equal(messages.at(-1).plain, true)
+  for (const input of ['-A\n', '\r\n-A', '<quote id="1"/>-A', '-A<img src="x"/>', '<at id="10001"/>-A']) {
+    await bot.receive(input, group)
+    assert.equal(messages.at(-1).plain, false, input)
+  }
+  await bot.receive('', { ...group, event: { message: { id: 'm', content: '-A', quote: { id: '1' } } } })
+  assert.equal(messages.at(-1).text, '-A')
+  assert.equal(messages.at(-1).plain, false)
+  close()
+})
+
+test('SDK 合併多行、逐人提及，只送一則，文字中的標記不會變成額外提及', async t => {
+  const { app, host, receiver } = await setup(t)
+  const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
+  const close = host.subscribe(receiver)
+  const result = await host.send('10001', '99999', [
+    { text: '甲 <at/> & 乙', people: ['10002', '10003'] },
+    { text: '丙', people: ['10002'] },
+  ])
+  assert.equal(result, 'accepted')
+  assert.deepEqual(bot.sent, [{
+    channelId: '99999',
+    content: '甲 &lt;at/&gt; &amp; 乙 <at id="10002"/> <at id="10003"/>\n丙 <at id="10002"/>',
+  }])
+  close()
+})
+
+test('SDK 發送失敗、等候回傳逾時及沒有回執時不重送', async t => {
+  const { app, host, receiver } = await setup(t)
+  const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
+  const close = host.subscribe(receiver)
+  const send = () => host.send('10001', '99999', [{ text: '甲', people: ['10002'] }])
+  const cancel = app.ctx.on('bot/before-send', async () => [])
+  assert.equal(await send(), 'unknown')
+  assert.deepEqual(bot.sent, [])
+  cancel()
+  for (const [message, expected] of [['当前处于被禁言状态', 'failed'], ['waitForSelfEcho timeout', 'unknown'], ['Command timed out', 'unknown']]) {
+    bot.sendMessage = t.mock.fn(async () => { throw new Error(message) })
+    assert.equal(await send(), expected)
+    assert.equal(bot.sendMessage.mock.callCount(), 1)
+  }
+  close()
 })
 
 test('SDK 群列表讀完所有分頁才交付，第二頁失敗或換號時放棄整批', async t => {
@@ -90,6 +142,11 @@ test('SDK 上下線、換號及入退群事件只處理當前帳號，重載後�
   const second = app.bot({ platform: 'ntqq', selfId: '10003' })
   await first.receive('舊帳號', { guildId: '99999' })
   await second.receive('新帳號', { guildId: '99999' })
+  const lines = [{ text: '甲', people: ['10002'] }]
+  assert.equal(await host.send('10001', '99999', lines), 'failed')
+  assert.equal(await host.send('10003', 'private:10002', lines), 'failed')
+  assert.deepEqual(first.sent, [])
+  assert.deepEqual(second.sent, [])
   assert.deepEqual(messages.map(m => m.text), ['新帳號'])
   assert.deepEqual(connections, [
     { account: '', online: false }, { account: '10001', online: true },
@@ -117,6 +174,12 @@ test('SDK 以宿主範圍判定整群限制，部分成員排除只影響實際�
   const close = host.subscribe(receiver)
   assert.equal(host.allowed('99999'), false)
   assert.equal(host.allowed('100000'), true)
+  const send = () => host.send('10001', '99999', [
+    { text: '甲', people: ['blocked'] },
+    { text: '乙', people: ['blocked', '10002'] },
+  ])
+  assert.equal(await send(), 'failed')
+  assert.deepEqual(bot.sent, [])
   await bot.receive('排除整群', { guildId: '99999' })
   restricted = false
   app.ctx.emit('plugins/changed', 'entry')
@@ -125,6 +188,8 @@ test('SDK 以宿主範圍判定整群限制，部分成員排除只影響實際�
   await bot.receive('排除部分成員', { guildId: '99999', userId: 'blocked' })
   await bot.receive('恢復監看', { guildId: '99999' })
   assert.deepEqual(messages.map(m => m.text), ['恢復監看'])
+  assert.equal(await send(), 'accepted')
+  assert.deepEqual(bot.sent, [{ channelId: '99999', content: '乙 <at id="10002"/>' }])
   close()
   clear()
 })

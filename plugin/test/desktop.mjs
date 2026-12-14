@@ -10,6 +10,7 @@ export function createHost(_ctx, root = resolve(realpathSync(import.meta.dirname
     { id: '100000', name: '乙' }, { id: '99999', name: '甲' }, { id: '200000', name: '丙' },
   ]
   let account = '10001', online = true, fail = false
+  let echo
   let restricted = new Set()
   return {
     async groups(id, signal) {
@@ -21,9 +22,18 @@ export function createHost(_ctx, root = resolve(realpathSync(import.meta.dirname
       return groups
     },
     allowed: id => !restricted.has(id),
+    async send(requested, group, lines) {
+      if (!echo || !online || account !== requested || restricted.has(group)) return 'failed'
+      // 模擬宿主回傳自己的發言，和其他群訊息一起暫存。
+      const text = lines.map(line => line.text + ' @' + line.people.join(' @')).join('\n')
+      echo({ account, group, id: randomUUID(), nickname: 'QQBot（模擬）', sender: account,
+        text, time: Date.now(), self: true, plain: false })
+      return 'accepted'
+    },
     subscribe(receiver) {
+      echo = value => receiver.message(value)
       function command([op, ...args]) {
-        const [first, text, nickname = '模擬成員', id = randomUUID()] = args
+        const [first, text, nickname = '模擬成員', id = randomUUID(), sender = '10002'] = args
         switch (op) {
           case 'online':
             if (first !== undefined && !number(first)) break
@@ -49,11 +59,11 @@ export function createHost(_ctx, root = resolve(realpathSync(import.meta.dirname
             fail = op === 'fail'
             return receiver.refresh()
           case 'message':
-            if (!number(first) || typeof text !== 'string') break
+            if (!number(first) || typeof text !== 'string' || !number(sender)) break
             if (!online) throw new Error('請先模擬上線。')
             return receiver.message({
-              account, group: first, id: id === '-' ? '' : id, nickname, text,
-              time: Date.now(), self: false,
+              account, group: first, id: id === '-' ? '' : id, nickname, text, sender,
+              time: Date.now(), self: account === sender, plain: true,
             })
         }
         throw new Error('請檢查模擬命令及參數。')
@@ -78,7 +88,7 @@ export function createHost(_ctx, root = resolve(realpathSync(import.meta.dirname
       })
       watcher.on('error', () => watcher.close())
       receiver.connection({ account, online })
-      return () => watcher.close()
+      return () => { echo = undefined; watcher.close() }
     },
   }
 }
