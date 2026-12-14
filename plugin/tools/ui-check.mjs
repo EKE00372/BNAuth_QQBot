@@ -16,7 +16,8 @@ const bundle = await build({
 })
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 try {
-  const page = await browser.newPage({ viewport: { width: 1200, height: 688 }, locale: 'zh-TW', timezoneId: 'Asia/Taipei' })
+  const context = await browser.newContext({ viewport: { width: 1200, height: 688 }, locale: 'zh-TW', timezoneId: 'Asia/Taipei' })
+  const page = await context.newPage()
   page.setDefaultTimeout(4000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -305,6 +306,38 @@ try {
   await $('.events .entry').waitFor()
   await page.evaluate(() => window.unmount())
   assert.deepEqual(errors, [])
+
+  // 同一個 WebView 來源開兩頁。凍結不釋鎖，原頁退出後新頁沿用瀏覽器識別。
+  const openTab = async () => {
+    const tab = await context.newPage()
+    await tab.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+    await tab.goto('http://localhost/qqbot')
+    await tab.addScriptTag({ content: bundle.outputFiles[0].text })
+    const result = await tab.evaluate(() => new Promise(resolve => {
+      const api = qqbot.connect({
+        async fetch(path, opts) {
+          if (path.endsWith('/watch')) {
+            resolve(opts.headers['x-qqbot-browser'])
+            return new Response(new ReadableStream())
+          }
+          return new Response()
+        },
+      })
+      api.subscribe(event => resolve(event.type))
+    }))
+    return { tab, result }
+  }
+  const first = await openTab()
+  assert.match(first.result, /^[\da-f-]{36}$/)
+  const devtools = await context.newCDPSession(first.tab)
+  await devtools.send('Page.setWebLifecycleState', { state: 'frozen' })
+  const second = await openTab()
+  assert.equal(second.result, 'occupied')
+  await first.tab.close()
+  const third = await openTab()
+  assert.equal(third.result, first.result)
+  await second.tab.close()
+  await third.tab.close()
   console.log('Chrome', browser.version(), '單頁後台離線畫面驗收通過')
 } finally {
   await browser.close()

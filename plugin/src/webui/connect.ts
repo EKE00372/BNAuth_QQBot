@@ -12,6 +12,34 @@ export function connect(ctx: WebUIContext): Dashboard {
   let stream: AbortController | undefined
   let retry: number | undefined
   let hidden = document.hidden
+  let unlock: (() => void) | undefined
+  let browser = ''
+
+  // 收匣斷流時鎖仍屬於原頁。只有原頁退出後，同一瀏覽器的新頁才能以此識別重開。
+  async function start() {
+    const key = ctx.url?.(path) ?? path
+    if (!navigator.locks) return watch()
+    await navigator.locks.request(key, { ifAvailable: true }, async lock => {
+      if (done) return
+      if (!lock) return occupied()
+      try {
+        const saved = localStorage.getItem(key)
+        const token = saved || crypto.randomUUID()
+        if (!saved) localStorage.setItem(key, token)
+        browser = token
+      } catch { /* 無法使用本機儲存時只依後端判定。 */ }
+      await new Promise<void>(resolve => {
+        unlock = resolve
+        void watch()
+      })
+    })
+  }
+
+  function occupied() {
+    done = true
+    unlock?.()
+    emit({ type:'occupied' })
+  }
 
   function dispatch(packet: Packet) {
     if (done || packet.revision <= revision) return
@@ -35,14 +63,11 @@ export function connect(ctx: WebUIContext): Dashboard {
     try {
       const response = await ctx.fetch(path + 'watch', {
         method: 'POST', signal: controller.signal,
-        headers: { ...headers, 'x-qqbot-watch': String(local), 'x-qqbot-hidden': hidden ? '1' : '0' }
+        headers: { ...headers, 'x-qqbot-watch': String(local), 'x-qqbot-hidden': hidden ? '1' : '0',
+          'x-qqbot-browser': browser }
       })
       if (done || local !== generation) return
-      if (response.status === 409) {
-        done = true
-        emit({ type:'occupied' })
-        return
-      }
+      if (response.status === 409) return occupied()
       if (!response.ok || !response.body) throw Error()
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
       let buffer = ''
@@ -90,6 +115,7 @@ export function connect(ctx: WebUIContext): Dashboard {
     if (document.hidden) return suspend()
     if (done || !hidden) return
     hidden = false
+    if (!generation) return
     if (stream) disconnect()
     void watch()
   }
@@ -101,6 +127,7 @@ export function connect(ctx: WebUIContext): Dashboard {
     clearTimeout(retry)
     if (done) return
     done = true
+    unlock?.()
     stream?.abort()
     void ctx.fetch(path + 'close', { method:'POST', headers, keepalive:true }).catch(() => {})
   }
@@ -111,7 +138,7 @@ export function connect(ctx: WebUIContext): Dashboard {
       document.addEventListener('visibilitychange', visibility)
       document.addEventListener('freeze', suspend)
       document.addEventListener('resume', visibility)
-      void watch()
+      void start().catch(() => watch())
       return close
     },
     apply: ids => action('apply', ids),

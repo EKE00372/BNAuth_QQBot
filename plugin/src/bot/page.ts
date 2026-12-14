@@ -10,6 +10,7 @@ const encoder = new TextEncoder()
 // 單一串流代表目前頁面。短暫斷線只解除訂閱，保留所有權及既有暫存。
 export class Page {
   private owner?: string
+  private browser: string | null = null
   private watchId: string | null = null
   private stream?: ReadableStreamDefaultController<Uint8Array>
   private disconnectedAt = 0
@@ -30,13 +31,16 @@ export class Page {
   }
 
   private watch(id: string, request: Request) {
+    const browser = request.headers.get('x-qqbot-browser')
     if (this.owner && this.owner !== id) {
-      // 異常退出時留 15 秒供原頁重連。若沒有新頁接手，原頁稍後重連仍能取回暫存。
-      if (this.app.suspended || this.stream || performance.now() - this.disconnectedAt < 15_000) return refuse()
+      // 同一瀏覽器已釋放分頁鎖才可重開。其他瀏覽器不能接管收匣中的頁面。
+      const reopened = browser && browser === this.browser
+      if (this.stream || (!reopened && (this.app.suspended || performance.now() - this.disconnectedAt < 15_000))) return refuse()
       this.disconnect(true)
     }
     if (this.stream) this.disconnect(false)
     this.owner = id
+    this.browser = browser
     this.watchId = request.headers.get('x-qqbot-watch')
     let channel: ReadableStreamDefaultController<Uint8Array>
     let pending = false

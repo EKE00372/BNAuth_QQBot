@@ -228,6 +228,30 @@ test('收至系統匣後即使監看串流中斷，還原及離開重開時兩�
   }
 })
 
+test('收匣斷流後其他瀏覽器不能搶占，原瀏覽器可在舊頁退出後重開', async t => {
+  const ctx = await scenario(t)
+  await ctx.connect()
+  const page = new Page(ctx.app, ctx.services)
+  t.after(() => page.dispose())
+  const now = t.mock.method(performance, 'now', () => 0)
+  const request = (id, browser, route = 'watch') => page.fetch(new Request('http://localhost' + prefix + '/' + route, {
+    method: 'POST', headers: { 'x-qqbot-page': id.repeat(32), 'x-qqbot-watch': '1', 'x-qqbot-browser': browser },
+  }))
+  const first = (await request('a', 'desktop')).body.getReader()
+  await first.read()
+  await request('a', 'desktop', 'suspend')
+  assert.equal((await request('b','desktop')).status, 409)
+  await first.cancel()
+  now.mock.mockImplementation(() => 60_000)
+  ctx.message(a, '123')
+  assert.equal((await request('c', 'other')).status, 409)
+  const reopened = await request('b', 'desktop')
+  assert.equal(reopened.status, 200)
+  assert.equal((await request('a', 'desktop', 'close')).status, 409)
+  const packet = await reopened.body.getReader().read()
+  assert.equal(JSON.parse(new TextDecoder().decode(packet.value)).notice.state.chats[a].length, 1)
+})
+
 test('QQ 重連保留原訊息。後台斷線及關頁時繼續暫存，重連不重複', async t => {
   const ctx = await scenario(t)
   await ctx.show()
