@@ -32,9 +32,7 @@ function displayText(elements: Session['elements']): string {
   return text
 }
 
-function incoming(session: Session): Incoming | undefined {
-  const group = session.guildId ?? session.channelId
-  if (!group || !/^\d+$/.test(group)) return
+function incoming(session: Session, group: string): Incoming {
   const { member, user } = session.event
   const nickname = member?.nick || user?.nick || user?.name || member?.user?.nick || member?.user?.name
   const text = displayText(session.elements)
@@ -84,8 +82,9 @@ export function createHost(ctx: Context): Host {
         if (closed || !online || session.bot !== current || session.selfId !== account || session.isDirect) return
         switch (session.type) {
           case 'message-created': {
-            const value = incoming(session)
-            if (value) receiver.message(value)
+            // 讀取 elements 會觸發宿主解析訊息，先排除未監看的群。
+            const group = session.guildId ?? session.channelId
+            if (group && /^\d+$/.test(group) && receiver.watches(group)) receiver.message(incoming(session, group))
             break
           }
           case 'guild-member-added': case 'guild-member-removed':

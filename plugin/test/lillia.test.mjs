@@ -10,6 +10,7 @@ async function setup(t) {
   const messages = [], connections = []
   const receiver = {
     connection: value => connections.push(value),
+    watches: () => true,
     message: value => messages.push(value),
     refresh: t.mock.fn(),
     scope: t.mock.fn(),
@@ -47,6 +48,25 @@ test('SDK 旁路可收到被前置外掛消費的群訊息，只取顯示文字�
   await bot.receive('不再監看', group)
   assert.equal(messages.length, 4)
   assert.deepEqual(bot.sent, [])
+})
+
+test('SDK 未追蹤群不展開訊息，開始追蹤後用原訂閱收訊', async t => {
+  const { app, host, receiver, messages } = await setup(t)
+  const bot = app.bot({ platform: 'ntqq', selfId: '10001' })
+  let tracked = '100000'
+  receiver.watches = t.mock.fn(id => id === tracked)
+  const close = host.subscribe(receiver)
+  let reads = 0
+  const session = { bot, selfId: '10001', guildId: '99999', type: 'message-created',
+    event: {}, content: '測試', get elements() { ++reads; return [] } }
+  await app.ctx.parallel('bot/session', session)
+  assert.equal(receiver.watches.mock.callCount(), 1)
+  assert.equal(reads, 0)
+  assert.deepEqual(messages, [])
+  tracked = session.guildId
+  await bot.receive('測試', { guildId: tracked })
+  assert.equal(messages[0].text, '測試')
+  close()
 })
 
 test('SDK 保留指令原文，首尾換行、混合元素及兩種引用均不能當成純文字', async t => {

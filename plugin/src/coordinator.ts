@@ -50,6 +50,7 @@ export class Coordinator {
     this.reconcile(this.saved)
     this.unsubscribe = this.host.subscribe({
       connection: info => this.connection(info),
+      watches: group => this.monitor.watches(group),
       refresh: () => { void this.refresh() },
       scope: () => {
         if (this.closed) return

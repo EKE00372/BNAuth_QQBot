@@ -55,9 +55,11 @@ export class Monitor {
     }))
   }
 
+  watches(group: string) { return this.online && this.watching.includes(group) }
+
   receive(event: Incoming): Chat | true | undefined {
     const { id, group, account, time, text, nickname } = event
-    if (!text || !this.online || account !== this.account || !this.watching.includes(group)) return
+    if (!text || account !== this.account || !this.watches(group)) return
     if (!id) return { time, nickname, text, seq: ++this.seq }
     let rows = this.histories.get(group)
     if (!rows) {

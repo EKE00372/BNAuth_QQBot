@@ -12,6 +12,7 @@ export type SendResult = 'accepted' | 'failed' | 'unknown'
 export interface Connection { account: string; online: boolean }
 export interface Receiver {
   connection(value: Connection): void
+  watches(group: string): boolean
   message(value: Incoming): void
   refresh(): void
   scope(): void
