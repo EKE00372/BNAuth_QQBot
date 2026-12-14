@@ -154,7 +154,7 @@ try {
   await $('#close').click()
   assert.equal(await $('#all').isDisabled(), true)
   assert.equal(await $('.entry').count(), 11)
-  for (const width of [1200, 1024, 940, 939, 768, 390, 345]) {
+  for (const width of [1200, 1024, 940, 900, 899, 768, 390, 345]) {
     await page.setViewportSize({ width, height: 720 })
     await snap('error-' + width)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
@@ -192,6 +192,39 @@ try {
   assert.equal(await $('#state').textContent(), '資料表未載入')
   assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
   await snap('first-start')
+  await page.evaluate(() => window.unmount())
+
+  // W11S 的 Desktop 標題、側欄與右側留白會壓縮外掛可用空間。
+  await page.evaluate(() => { window.readFailure = false })
+  await mount()
+  await page.evaluate(() => {
+    session.groups[3].name = '湖畔釣魚社週五夜間活動群'
+    send({ table: { ...session.table, path: 'C:\\Users\\Tester\\Desktop\\QQBot-Test-030\\QQBot\\alias.json' } })
+  })
+  for (const width of [1224, 939, 900, 930]) {
+    const wide = width === 1224
+    await page.setViewportSize(wide ? { width: 1440, height: 830 } : { width: 1280, height: 700 })
+    await $('#root').evaluate((root, w) => {
+      root.style.margin = w === 1224 ? '64px auto 0' : '64px 0 0 316px'
+      root.style.width = w + 'px'
+    }, width)
+    const columns = await $('.layout section').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top))
+    assert.equal(new Set(columns).size, 1)
+    const main = await $('main').boundingBox()
+    assert.equal(main.width, width)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
+    assert.deepEqual(await $('main, header, section, .list, .messages, .events, .path, button').evaluateAll(nodes =>
+      nodes.filter(node => node.scrollWidth > node.clientWidth).map(node => node.id || node.className)), [])
+    for (const selector of ['h1', '.status.restricted', '#apply', '#cancel', '#all', '#reload']) {
+      const box = await $(selector).boundingBox()
+      assert.ok(box && box.x >= main.x && box.x + box.width <= main.x + width && box.y >= main.y && box.y + box.height <= page.viewportSize().height, selector)
+    }
+    await snap('w11s-' + width)
+  }
+  await $('#reload').click()
+  assert.match(await $('#state').textContent(), /已停用/)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
+  await snap('w11s-reload')
   await page.evaluate(() => window.unmount())
   assert.deepEqual(errors, [])
   console.log('Chrome', browser.version(), '單頁後台離線畫面驗收通過')

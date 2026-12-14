@@ -221,7 +221,7 @@ h2 .i { width: 20px; height: 20px }
   .path span { font-size: 12px }
 }
 @media(max-height:665px) {
-  @container (min-width:940px) {
+  @container (min-width:900px) {
     .sheet { --section-height: clamp(425px,calc(100dvh - var(--host-gap, 0px) - 151px),505px); --gap: 10px }
     .sheet { padding-block: 10px }
     .table { padding-block: 9px; min-height: 53px }
@@ -232,7 +232,7 @@ h2 .i { width: 20px; height: 20px }
     .entry { min-height: calc((var(--section-height) - 119px)/10) }
   }
 }
-@container (max-width:939px) {
+@container (width < 900px) {
   .sheet { --section-height: 480px }
   .sheet { width: 100% }
   header { gap: 10px; flex-wrap: wrap }
@@ -326,7 +326,7 @@ tr.separator td { padding-block: 5px; background: #f4f4f9; color: var(--dim); fo
 .table:has(.failed) .detail-error { grid-column: 1/4 }
 .table:has(.failed) .stamp { justify-self: end }
 @media(min-height:665px) {
-  @container (min-width:940px) {
+  @container (min-width:900px) {
     .sheet:has(.loaded.failed) { --section-height: clamp(425px,calc(100dvh - var(--host-gap, 0px) - 219px),680px) }
   }
 }
@@ -339,7 +339,7 @@ tr.separator td { padding-block: 5px; background: #f4f4f9; color: var(--dim); fo
   .actions button,.actions .primary { padding-inline: 6px; min-width: 54px }
   .group .number-only { font-size: 12px }
 }
-@container (max-width:939px) {
+@container (width < 900px) {
   .activity .write-error { margin-top: 6px }
   .health .stamp { display: flex }
   .health { justify-content: flex-start }
@@ -358,7 +358,7 @@ tr.separator td { padding-block: 5px; background: #f4f4f9; color: var(--dim); fo
   .table:has(.failed) .detail-error { grid-row: 4 }
   .query { min-width: 100% }
 }
-@container (min-width:940px) and (max-width:1100px) {
+@container (min-width:900px) and (max-width:1100px) {
   .sheet:has(.loaded.failed) { --section-height: clamp(422px,calc(100dvh - var(--host-gap, 0px) - 226px),650px) }
   .table:has(.failed) { display: grid; grid-template-columns: auto 1fr auto; row-gap: 6px }
   .table:has(.failed) .detail { display: contents }
@@ -369,18 +369,18 @@ tr.separator td { padding-block: 5px; background: #f4f4f9; color: var(--dim); fo
   .table:has(.failed) { column-gap: 16px }
 }
 @media(max-height:665px) {
-  @container (min-width:940px) {
+  @container (min-width:900px) {
     .sheet:has(.loaded.failed) { --section-height: clamp(422px,calc(100dvh - var(--host-gap, 0px) - 183px),480px) }
     #retry-list:not([hidden])+.list .group { min-height: 43px; flex-basis: max(43px,calc((100% - 16px)/5)); padding-block: 2px }
   }
 }
-@container (min-width:940px) and (max-width:1140px) {
+@container (min-width:900px) and (max-width:1140px) {
   .actions { min-height: 60px }
   .actions button,.actions .primary { padding-inline: 6px; min-width: 52px }
   #feedback { line-height: 1.45; text-wrap: balance }
   .actions #feedback:not(:empty)+button { margin-left: auto }
 }
-@container (max-width:939px) {
+@container (width < 900px) {
   .health { row-gap: 8px }
   .write-error:not([hidden])+.events .entry { min-height: 35px }
 }
