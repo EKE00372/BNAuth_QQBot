@@ -1,4 +1,5 @@
 import type { Chat, Snapshot } from '../contracts.js'
+import { chatLimit } from '../contracts.js'
 import { byNumber, clock, el, options, portrait, type Find } from './view.js'
 
 function chatLine(message: Chat) {
@@ -63,7 +64,14 @@ export function conversation(find: Find) {
         showGroup()
       } else draw(reconnect)
     },
-    live(group: string, message: Chat) {
+    live(group: string, message: Chat, cached: boolean) {
+      if (cached) {
+        const rows = state.chats[group] ??= []
+        rows.push(message)
+        if (rows.length > chatLimit) rows.shift()
+        if (group === current) draw()
+        return
+      }
       if (group !== current) return
       // 缺 ID 的訊息只附加至目前畫面，下一次讀取群聊暫存時不回放。
       pane.querySelector('.empty')?.remove()

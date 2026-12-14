@@ -1,6 +1,6 @@
 import type { Chat, Connection, Group, GroupRow, Incoming, Snapshot } from '../contracts.js'
 
-import { compareIds } from '../contracts.js'
+import { chatLimit, compareIds } from '../contracts.js'
 
 export class Monitor {
   private joined?: Map<string, Group>
@@ -59,7 +59,7 @@ export class Monitor {
 
   watches(group: string) { return this.online && this.watching.includes(group) }
 
-  receive(event: Incoming): Chat | true | undefined {
+  receive(event: Incoming): Chat | undefined {
     const { id, group, account, time, text, nickname } = event
     if (!text || account !== this.account || !this.watches(group)) return
     if (!id) return { time, nickname, text, seq: ++this.seq }
@@ -69,9 +69,10 @@ export class Monitor {
       this.histories.set(group, rows)
     }
     if (rows.has(id)) return
-    rows.set(id, { time, nickname, text, seq: ++this.seq })
-    if (rows.size > 20) rows.delete(rows.keys().next().value!)
-    return true
+    const chat = { time, nickname, text, seq: ++this.seq }
+    rows.set(id, chat)
+    if (rows.size > chatLimit) rows.delete(rows.keys().next().value!)
+    return chat
   }
 
   chats() {

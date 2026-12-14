@@ -124,7 +124,7 @@ test('訊息判重區分群號與帳號，保留 20 條，缺 ID 或空 ID 只�
   ctx.message(a, '')
   ctx.message(a, '')
   assert.deepEqual(ctx.state().chats, chats)
-  assert.equal(ctx.notices.filter(n => n.type === 'live').length, 3)
+  assert.equal(ctx.notices.filter(n => n.type === 'live' && !n.cached).length, 3)
   ctx.message(a, '2') // 最近 20 條中最舊的一條。空 ID 及重送都不推進判重範圍。
   assert.deepEqual(ctx.state().chats, chats)
   for (const i of [1, 2]) ctx.message(a, String(i), { time: i, text: '甲🌙[圖片][檔案][語音]乙' })
@@ -169,6 +169,29 @@ test('首次開頁前及關頁後照常收訊。重開顯示每群最近 20 條�
   assert.deepEqual(ctx.state().chats, reopened)
 })
 
+test('前景普通訊息只推送一則，慢速串流恢復後補齊兩群暫存', async t => {
+  const ctx = await scenario(t)
+  await ctx.connect()
+  const page = new Page(ctx.app, ctx.services)
+  t.after(() => page.dispose())
+  const response = await page.fetch(new Request('http://localhost' + prefix + '/watch', {
+    method: 'POST', headers: { 'x-qqbot-page': 'a'.repeat(32) },
+  }))
+  const reader = response.body.getReader()
+  const read = async () => JSON.parse(new TextDecoder().decode((await reader.read()).value)).notice
+  assert.equal((await read()).type, 'state')
+  const snapshot = t.mock.method(ctx.app, 'snapshot')
+  for (let i = 1; i <= 50; i++) ctx.message(i % 2 ? a : b, String(i), { time: i })
+  assert.equal(snapshot.mock.callCount(), 0)
+  const first = await read()
+  assert.equal(first.type, 'live')
+  assert.equal(first.chat.time, 1)
+  assert.equal(first.cached, true)
+  const latest = await read()
+  assert.equal(snapshot.mock.callCount(), 1)
+  assert.deepEqual(latest.state.chats, ctx.state().chats)
+})
+
 test('收至系統匣後即使監看串流中斷，還原及離開重開時兩群仍有最新 20 條', async t => {
   const ctx = await scenario(t)
   await ctx.connect()
@@ -177,7 +200,7 @@ test('收至系統匣後即使監看串流中斷，還原及離開重開時兩�
   const send = (route, watch, id = 'a') => page.fetch(new Request('http://localhost' + prefix + '/' + route, {
     method: 'POST', headers: { 'x-qqbot-page': id.repeat(32), 'x-qqbot-watch': String(watch) },
   }))
-  const read = async reader => JSON.parse(new TextDecoder().decode((await reader.read()).value)).notice.state
+  const read = async reader => JSON.parse(new TextDecoder().decode((await reader.read()).value)).notice
   const first = (await send('watch', 1)).body.getReader()
   await read(first)
   const incoming = i => ctx.message(i % 2 ? a : b, String(i), { time:i })
@@ -188,18 +211,18 @@ test('收至系統匣後即使監看串流中斷，還原及離開重開時兩�
   assert.equal((await send('watch', 1, 'b')).status, 409)
   for (let i = 82; i <= 180; i++) incoming(i)
   const second = (await send('watch', 2)).body.getReader()
-  const { chats } = await read(second)
+  const { chats } = (await read(second)).state
   for (const [group, start] of [[a, 141], [b, 142]]) {
     assert.deepEqual(chats[group].map(m => m.time), Array.from({ length: 20 }, (_, i) => start + 2 * i))
   }
   await send('suspend', 1) // 晚到的舊通知不能暫停還原後的頁面
   incoming(181)
-  assert.equal((await read(second)).chats[a].at(-1).time, 181)
+  assert.equal((await read(second)).chat.time, 181)
   await send('suspend', 2)
   await send('close', 2)
   incoming(182)
   const third = (await send('watch', 1, 'b')).body.getReader()
-  const reopened = (await read(third)).chats
+  const reopened = (await read(third)).state.chats
   for (const [group, start] of [[a, 143], [b, 144]]) {
     assert.deepEqual(reopened[group].map(m => m.time), Array.from({ length: 20 }, (_, i) => start + 2 * i))
   }
@@ -440,7 +463,8 @@ test('連續開關後台 20 次、重載 10 次，舊後台不再更新，訂閱
     ctx.message(a, String(i), { time: 2 * i })
     times.push(2 * i)
     await settled()
-    assert.deepEqual(events.at(-1).state.chats[a].map(row => row.time), times.slice(-20))
+    assert.equal(events.at(-1).chat.time, times.at(-1))
+    assert.deepEqual(ctx.state().chats[a].map(row => row.time), times.slice(-20))
     const count = events.length
     ctx.app.detach(true)
     ctx.message(a, 'hidden-' + i, { time: 2 * i + 1 })

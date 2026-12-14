@@ -121,13 +121,9 @@ export class Coordinator {
   private message(event: Incoming) {
     if (this.closed) return
     if (!event.id && (!this.view || this.background)) return
-    const result = this.monitor.receive(event)
-    if (!result) return
-    if (result !== true) {
-      this.view?.({ type: 'live', group: event.group, chat: result })
-      return
-    }
-    this.publish()
+    const chat = this.monitor.receive(event)
+    if (!chat) return
+    if (!this.background) this.view?.({ type: 'live', group: event.group, chat, cached: !!event.id, updated: Date.now() })
     if (!isRequest(event) || !this.table.has(event.text)) return
     const received = Date.now()
     void this.record('received', { group: event.group, received })

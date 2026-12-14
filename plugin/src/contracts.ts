@@ -1,4 +1,5 @@
 export const compareIds = new Intl.Collator('en', { numeric: true }).compare
+export const chatLimit = 20
 
 export interface Group { id: string; name?: string; avatar?: string }
 export interface GroupRow extends Group { restricted: boolean; absent: boolean }
@@ -44,7 +45,7 @@ export interface Snapshot {
 }
 export type Notice =
   | {type:'state'; state: Snapshot}
-  | {type:'live'; group: string; chat: Chat}
+  | {type:'live'; group: string; chat: Chat; cached: boolean; updated: number}
   | {type:'disconnected'|'occupied'}
 export interface Dashboard {
   subscribe(fn: (event: Notice) => void): () => void

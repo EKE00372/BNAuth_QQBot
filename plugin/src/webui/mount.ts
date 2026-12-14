@@ -103,7 +103,11 @@ export function mount(root: HTMLElement, api: Dashboard): () => void {
     switch (event.type) {
       case 'state': draw(event.state, true); break
       case 'live':
-        if (connected) chat.live(event.group, event.chat)
+        if (connected && state) {
+          state.updated = event.updated
+          find('.health time').textContent = clock(state.updated)
+          chat.live(event.group, event.chat, event.cached)
+        }
         break
       case 'disconnected':
         if (state) draw(state, false)

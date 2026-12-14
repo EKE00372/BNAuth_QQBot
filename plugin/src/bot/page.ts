@@ -39,31 +39,31 @@ export class Page {
     this.owner = id
     this.watchId = request.headers.get('x-qqbot-watch')
     let channel: ReadableStreamDefaultController<Uint8Array>
-    let pending: string | undefined
+    let pending = false
     const end = () => { if (this.stream === channel) this.disconnect(false) }
     const data = new ReadableStream<Uint8Array>({
       start: controller => { channel = this.stream = controller },
-      pull(controller) {
-        if (pending !== undefined) {
-          controller.enqueue(encoder.encode(pending + '\n'))
-          pending = undefined
+      pull: () => {
+        // 串流塞住時不累積訊息。恢復讀取後，以當下的完整暫存一次補齊所有群。
+        if (pending && this.stream === channel && !this.app.suspended) {
+          pending = false
+          send({ type: 'state', state: this.app.snapshot() })
         }
       },
       cancel: end
     })
     request.signal.addEventListener('abort', end, { once: true })
-    const send = (message: string, replace = false) => {
+    const send = (notice?: Notice) => {
       if (this.stream !== channel) return
       if (!channel.desiredSize) {
-        // 頁面暫停讀取時只保留一次更新，不累積整頁快照。
-        if (replace) pending = message
+        if (notice?.type === 'state' || (notice?.type === 'live' && notice.cached)) pending = true
         return
       }
+      const message = notice ? JSON.stringify({ revision: ++this.revision, notice }) : ''
       try { channel.enqueue(encoder.encode(message + '\n')) } catch { end() }
     }
-    const deliver = (notice: Notice) => send(JSON.stringify({ revision: ++this.revision, notice }), notice.type === 'state')
-    this.ping = setInterval(() => send(''), 15000)
-    void this.app.open(deliver, () => this.stream === channel, request.headers.get('x-qqbot-hidden') === '1').catch(end)
+    this.ping = setInterval(send, 15000)
+    void this.app.open(send, () => this.stream === channel, request.headers.get('x-qqbot-hidden') === '1').catch(end)
     return new Response(data, { headers: {
       'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform',
       'X-Accel-Buffering': 'no'
