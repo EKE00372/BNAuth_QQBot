@@ -30,7 +30,7 @@ test('兩個實例同時啟用只有一個成功。持有者停用或結束程�
   const accepted = results.filter(s => s.status === 'fulfilled')
   for (const result of accepted) await result.value()
   assert.equal(accepted.length, 1)
-  assert.match(results.find(s => s.status === 'rejected').reason.message, /BNAuth_QQBot 已在其他實例運行。/)
+  assert.match(results.find(s => s.status === 'rejected').reason.message, /BNAuth QQBot 已在其他實例運行。/)
   const child = spawnSync(process.execPath, ['--input-type=module','-e',
     'import { lock } from "./lib/bot/lock.js"; await lock(process.argv[1]); process.exit(0)',dir],
     {windowsHide:true, encoding:'utf8'})
@@ -68,7 +68,7 @@ test('SDK 載入入口，後台單開、重連、離開、重開及實例間讀�
     await sdk.dispose()
   })
   await plugin.apply(ctx)
-  await assert.rejects(plugin.apply(ctx), /BNAuth_QQBot 已在其他實例運行/)
+  await assert.rejects(plugin.apply(ctx), /BNAuth QQBot 已在其他實例運行/)
   const first = id(), other = id()
   const read = async token => {
     const stream = await request(token, 'watch')

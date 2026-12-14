@@ -10,7 +10,7 @@ exit /b 0
 :create
 mklink /J "%~dp0..\LuckyLilliaBot\bin\llbot\data\plugins\bnauth-qqbot" "%~dp0plugin"
 if errorlevel 1 goto failed
-echo 已建立 BNAuth_QQBot 連接點。請在宿主的「插件」→「本地安装」按「扫描」。
+echo 已建立 BNAuth QQBot 連接點。請在宿主的「插件」→「本地安装」按「扫描」。
 exit /b 0
 
 :failed
@@ -31,7 +31,7 @@ try {
         throw "找不到完整的 LuckyLilliaBot，請確認兩個資料夾並排放置。應在 $desktop"
     }
     if (![IO.File]::Exists("$plugin\package.json") -or ![IO.File]::Exists("$plugin\lib\index.js")) {
-        throw "找不到完整的 BNAuth_QQBot 外掛，請重新解壓。應在 $plugin"
+        throw "找不到完整的 BNAuth QQBot 外掛，請重新解壓。應在 $plugin"
     }
     [void][IO.Directory]::CreateDirectory($plugins)
     $old = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue

@@ -9,7 +9,7 @@
   ],
   "description": "監看追蹤群組，依本機資料表回覆對齊用的八位碼及詩句，並記錄處理結果。",
   "llbot": {
-    "title": "BNAuth_QQBot",
+    "title": "BNAuth QQBot",
     "webui": "lib/webui/index.js",
     "category": "tool",
     "service": {

@@ -66,7 +66,7 @@ test('Windows 安裝、重跑及搬遷只更新指定連接點，保留宿主、
   assert.equal(readFileSync(join(old, 'plugin', 'original.txt'), 'utf8'), '舊版')
 
   renameSync(legacy, qq)
-  assert.match(install(qq, 'Y'), /已建立 BNAuth_QQBot 連接點/)
+  assert.match(install(qq, 'Y'), /已建立 BNAuth QQBot 連接點/)
   assert.equal(realpathSync(link), plugin)
   assert.equal(readFileSync(join(qq, 'config.json'), 'utf8'), '["123"]')
 

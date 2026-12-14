@@ -1,4 +1,4 @@
-name: BNAuth_QQBot Release
+name: BNAuth QQBot Release
 
 on:
   push:
@@ -42,4 +42,4 @@ jobs:
         run: >-
           gh release create "%GITHUB_REF_NAME%" "dist\BNAuth_QQBot-%GITHUB_REF_NAME:~1%.zip"
           --repo "%GITHUB_REPOSITORY%" --verify-tag --draft
-          --title "BNAuth_QQBot %GITHUB_REF_NAME%" --generate-notes
+          --title "BNAuth QQBot %GITHUB_REF_NAME%" --generate-notes

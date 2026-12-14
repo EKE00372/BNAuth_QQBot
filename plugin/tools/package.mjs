@@ -20,7 +20,7 @@ const entry = test ? (await build({
     api.onLoad({filter:/.*/,namespace:'sim'},async arg=>({ contents:await readFile(new URL(arg.path),'utf8'),loader:'js' }))
   }}]
 })).outputFiles[0].contents : await readFile(main)
-const root = llbot.title
+const root = 'BNAuth_QQBot'
 const archive = {
   [root+'/plugin/package.json']:strToU8(JSON.stringify(manifest,null,2)+'\n'),
   [root+'/plugin/'+main]:entry,
