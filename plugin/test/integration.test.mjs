@@ -642,7 +642,7 @@ test('換碼倒數只計入已受理且未被排除的行，重載或換號後�
   assert.match(ctx.sent.at(-1).lines[0].parts[0], /^\d{8} /)
 })
 
-test('發送前查不到成員權限時不送出，恢復後可繼續處理請求', async t => {
+test('發送前查不到成員權限或所有請求人受限時不送出，恢復後可繼續處理請求', async t => {
   const ctx = await replies(t, [guide])
   const allowed = t.mock.method(ctx.host, 'allowed')
   allowed.mock.mockImplementationOnce(() => { throw Error('宿主未就緒') })
@@ -650,9 +650,15 @@ test('發送前查不到成員權限時不送出，恢復後可繼續處理請�
   await ctx.tick(2000)
   assert.equal(ctx.sent.length, 0)
   assert.equal(ctx.log.at(-1).kind, 'failed')
+  allowed.mock.mockImplementation((_, person) => person !== '3')
+  ctx.ask(a, guide.command, '3')
+  await ctx.tick(0)
+  assert.equal(ctx.sent.length, 0)
+  assert.equal(ctx.log.at(-1).kind, 'failed')
+  ctx.ask(a, guide.command, '3')
   ctx.ask(a, guide.command)
   await ctx.tick(0)
-  assert.deepEqual(ctx.sent[0].lines, [{ parts:[guide.reply], people:['2'] }])
+  assert.deepEqual(ctx.sent[0].lines, [{ parts:[guide.reply], people:[] }])
 })
 
 test('兩類指令只接受追蹤群內他人發送、有 ID、完全相符的單行純文字', async t => {
@@ -790,12 +796,12 @@ test('資料表不可用及關頁時仍可自動回覆，收訊不讀檔、不�
   ctx.message(a, '收到', { text:guide.command })
   await settled()
   assert.equal(ctx.log.filter(item => item.kind === 'received').length, 1)
-  assert.deepEqual(ctx.sent.map(item => item.lines), [[{ parts:[guide.reply], people:['2'] }]])
+  assert.deepEqual(ctx.sent.map(item => item.lines), [[{ parts:[guide.reply], people:[] }]])
   assert.equal(read.mock.callCount(), 0)
   assert.doesNotMatch(JSON.stringify(ctx.log), /Guide|xxxx|測試指南/)
 })
 
-test('同群不同前綴分開排隊，跨群共用 2 秒。雙指令依規則合併，每人只提及一次', async t => {
+test('同群不同前綴分開排隊，跨群共用 2 秒。雙指令依規則合併，只有發碼提及請求人', async t => {
   const pair = { ...guide, command:'!測試', secondCommand:'!测试' }
   const other = { ...meeting, reply:guide.reply }
   const ctx = await replies(t, [pair, other])
@@ -815,8 +821,8 @@ test('同群不同前綴分開排隊，跨群共用 2 秒。雙指令依規則�
   assert.equal(ctx.sent.length,1)
   await ctx.tick(1)
   assert.deepEqual(ctx.sent[1].lines, [
-    { parts:[pair.reply], people:['2','3'] },
-    { parts:[other.reply], people:['4'] },
+    { parts:[pair.reply], people:[] },
+    { parts:[other.reply], people:[] },
   ])
   const accepted = ctx.log.filter(item => item.kind === 'accepted').at(-1).meta
   assert.equal(accepted.prefix,'!')
@@ -824,7 +830,7 @@ test('同群不同前綴分開排隊，跨群共用 2 秒。雙指令依規則�
   await ctx.tick(2000)
   await ctx.tick(2000)
   assert.deepEqual(ctx.timeline(), [[c,0],[a,2000],[b,4000],[a,6000]])
-  assert.equal(ctx.sent[3].lines.length, 2)
+  assert.deepEqual(ctx.sent[3].lines.map(line => line.people), [['2'], ['2']])
 })
 
 test('只切換啟用也會取消各群待回覆，兩條指令一起停用，重開仍可編輯', async t => {
@@ -936,7 +942,7 @@ test('缺圖僅略過該規則。等候讀圖仍可合併兩個指令，從實�
   await ctx.tick(450)
   reading.reject(Error('集合.gif'))
   await settled()
-  assert.deepEqual(ctx.sent[1].lines, [{ parts:[guide.reply], people:['2','4'] }])
+  assert.deepEqual(ctx.sent[1].lines, [{ parts:[guide.reply], people:[] }])
   const timeline = ctx.log.filter(item => item.meta?.group === a && item.kind !== 'received')
   assert.deepEqual(timeline.map(item => [item.kind, item.meta.received - ctx.sent[0].at, item.meta.count]),
     [['imageFailed',1000,2],['accepted',0,2]])

@@ -100,21 +100,21 @@ test('SDK 合併多行、逐人提及，只送一則，文字中的標記不會�
   }])
 })
 
-test('SDK 圖文交錯和純圖片合併送出，保留動圖、排版與各自提及', async t => {
+test('SDK 圖文交錯和純圖片合併送出，保留動圖和排版，不附加提及', async t => {
   const { bot, host } = await setup(t, { online: true })
   // 裁掉頭尾兩個多餘位元組，確認宿主只收到圖片。
   const bytes = new Uint8Array([0, ...Buffer.from(animatedGif, 'base64'), 0]).subarray(1, -1)
   const image = { bytes, mime: 'image/gif' }
   const text = '  指南 🐤\nhttps://example.test/ '
   const result = await host.send('10001', '99999', [
-    { parts: [text, image, '\n集合  '], people: ['10002'] },
-    { parts: [image], people: ['10003'] },
+    { parts: [text, image, '\n集合  '], people: [] },
+    { parts: [image], people: [] },
   ])
   assert.equal(result, 'accepted')
   const tag = '<img src="data:image/gif;base64,' + animatedGif + '"/>'
   assert.deepEqual(bot.sent, [{
     channelId: '99999',
-    content: text + tag + '\n集合   <at id="10002"/>\n' + tag + ' <at id="10003"/>',
+    content: text + tag + '\n集合  \n' + tag,
   }])
 })
 

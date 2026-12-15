@@ -191,7 +191,7 @@ export class Coordinator {
       if (prefix === '!') {
         try {
           parts.set(text, await this.services.replies.render(this.replies.get(text)!))
-        } catch { /* 圖片無法讀取，略過整條指令及其提及。 */ }
+        } catch { /* 圖片無法讀取，略過整條指令。 */ }
         // 讀圖期間可能已換號、重載規則或取消追蹤，不能用群號判定是否仍屬同一批。
         if (this.preparing !== batch) return
       } else if (cycle && issued?.has(text)) {
@@ -218,7 +218,7 @@ export class Coordinator {
         catch { /* 無法判定成員權限時略過該行。 */ }
         result = people.length ? sent : blocked
         if (people.length) {
-          lines.push({ parts: content, people })
+          lines.push({ parts: content, people: prefix === '-' ? people : [] })
           if (issued && !issued.has(text)) codes.push(text)
         }
       }
